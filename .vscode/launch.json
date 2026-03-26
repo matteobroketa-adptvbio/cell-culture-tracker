@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Tauri Dev",
+      "type": "shell",
+      "request": "launch",
+      "command": "npm",
+      "args": ["run", "tauri:dev"],
+      "cwd": "${workspaceFolder}",
+      "stopOnEntry": false,
+      "console": "integratedTerminal"
+    }
+  ]
+}

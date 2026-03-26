@@ -1,0 +1,43 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Tauri Dev - Start App",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "tauri:dev"],
+      "isBackground": false,
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "echo": true,
+        "reveal": "always",
+        "focus": false,
+        "panel": "shared",
+        "showReuseMessage": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend Only - Vite Dev",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "dev"],
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Build - Tauri Release",
+      "type": "shell",
+      "command": "npm",
+      "args": ["run", "tauri:build"],
+      "group": {
+        "kind": "build",
+        "isDefault": false
+      },
+      "problemMatcher": []
+    }
+  ]
+}
