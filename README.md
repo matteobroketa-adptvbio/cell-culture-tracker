@@ -1,128 +1,185 @@
 # Cell Culture Tracker
 
-A comprehensive desktop application for tracking cell and tissue cultures across incubators. Built with Tauri, React, TypeScript, and SQLite.
+Desktop-first culture operations software for wet labs.  
+Track flasks across incubators, record measurements/passages, and maintain an auditable local history with fast search, grouping, and export.
 
-## Features
+## Why This Exists
 
-- **Incubator Management**: Create and manage multiple incubators with temperature tracking
-- **Flask Tracking**: Track individual culture flasks with passage history
-- **Growth Calculations**: Density-dependent exponential growth modeling with confluency-aware doubling times
-- **Measurements**: Record actual cell density measurements; theoretical trajectories recalculate from measured values
-- **Batch Operations**: Passage multiple flasks simultaneously
-- **Alerts**: Visual indicators (yellow/red) show when cultures are ready to passage or overconfluent
-- **Historical Data**: Full audit trail of all flask measurements and passages; any value can be edited with automatic recalculation
-- **Export**: Export culture data to CSV for analysis
+Most labs still track flask state in notebooks, sticky notes, and ad-hoc spreadsheets.  
+This app gives technicians and scientists a single local workspace to answer:
+
+- What needs attention now?
+- Which flask is ready to passage?
+- What changed, when, and why?
+- Can I export reliable records for reporting or compliance review?
+
+## Core Capabilities
+
+- Incubator management with temperature metadata
+- Flask tracking with optional per-flask naming (`T25`, `T75`, `T150`)
+- Measurement + passage history (editable)
+- Live card updates for density, cell count, and passage state
+- Multi-select workflows (`Ctrl/Cmd` click) for grouping, batch passage, and batch delete
+- Undo toast for pending destructive delete operations
+- Search/filter/sort panel for rapid triage
+- Command palette (`Ctrl/Cmd+K`)
+- Light/dark mode
+- CSV export of incubators, cell lines, flasks, measurements, and passages
+
+## Data Integrity & Auditability
+
+- Local SQLite persistence via Tauri/Rust backend
+- Measurement and passage records are timestamped and retained
+- Flask `updatedAt` snapshots are touched on critical edits
+- Validation guardrails prevent invalid inputs (negative counts, invalid dilution factors, etc.)
+- CSV export includes enough linked identifiers for downstream audits
+
+## UX Features
+
+- Drag-and-drop flask organization, including group sections
+- Live displacement preview while dragging in manual sort mode
+- Compact/detailed card density view toggle
+- Card sparkline for density trend
+- Due-soon badge based on projected approach to alert threshold
+- Relative “Updated” time on cards
+- Keyboard shortcuts in grid:
+  - `N` new flask
+  - `Delete` delete selected
+  - `Ctrl/Cmd+G` group selected
+
+## Tech Stack
+
+- **Desktop shell:** Tauri v2
+- **Backend:** Rust + rusqlite (SQLite)
+- **Frontend:** React 18 + TypeScript + Vite
+- **State:** Zustand
+- **Charts:** Recharts
+- **Styling:** Tailwind utility classes + project CSS
+
+## Architecture at a Glance
+
+```text
+React UI
+  -> typed API wrapper (src/lib/api.ts)
+    -> Tauri invoke commands (src-tauri/src/commands.rs)
+      -> SQLite access layer (src-tauri/src/db.rs)
+        -> local DB in app data directory
+```
+
+Browser-only development fallback is supported through a mock localStorage-backed invoke implementation.
 
 ## Project Structure
 
-```
+```text
 cell-culture-tracker/
-├── src/                    # React TypeScript frontend
-│   ├── components/        # UI components (Incubators, Flasks, Details)
-│   ├── lib/              # Business logic (calculations, API, store)
-│   ├── types/            # TypeScript models
-│   └── App.tsx           # Main application component
-├── src-tauri/            # Tauri + Rust backend
+├── src/
+│   ├── components/          # UI components (grid, details, tabs, dialogs, chart)
+│   ├── lib/                 # API layer, calculations, formatting, store
+│   ├── types/               # TypeScript domain models
+│   ├── App.tsx              # Application shell
+│   └── index.css            # Global styling + theme rules
+├── src-tauri/
 │   ├── src/
-│   │   ├── main.rs       # Tauri setup and IPC handler
-│   │   ├── db.rs         # SQLite operations
-│   │   ├── models.rs     # Data structures
-│   │   ├── calculations.rs # Growth model
-│   │   └── commands.rs    # Tauri command handlers
-│   └── Cargo.toml        # Rust dependencies
-└── tauri.conf.json       # Tauri configuration
+│   │   ├── main.rs          # Tauri setup and command registration
+│   │   ├── commands.rs      # Tauri IPC command handlers
+│   │   ├── db.rs            # SQLite schema + query functions
+│   │   ├── models.rs        # Rust data models
+│   │   └── calculations.rs  # Backend growth helpers
+│   └── Cargo.toml
+├── package.json
+└── README.md
 ```
 
-## Prerequisites
+## Quick Start
 
-1. **Node.js 18+**: https://nodejs.org (✅ **Already Installed**)
-2. **Rust**: https://rustup.rs (⚠️ **Still Needed**)
-3. **Visual Studio C++ Build Tools** (Windows): https://visualstudio.microsoft.com/visual-cpp-build-tools/ (⚠️ **Still Needed**)
+### Prerequisites
 
-## Installation Status
+- Node.js 18+
+- Rust toolchain (`rustup`, `cargo`)
+- Tauri system prerequisites for your OS
+  - Tauri prerequisites: https://tauri.app/start/prerequisites/
 
-### ✅ Completed
-- Node.js v24.14.1 installed
-- npm 11.11.0 available
-- All frontend dependencies installed (`npm install` complete)
-- Project structure scaffolded
-- Database schema ready
-
-### ⚠️ Still Required
-Before running the development server, you need:
-
-1. **Install Rust** (https://rustup.rs):
-   - Download rustup-init.exe
-   - Run the installer
-   - Accept defaults (adds Rust to PATH automatically)
-   - Restart PowerShell/Terminal
-
-2. **Install Visual Studio C++ Build Tools**:
-   - Download from https://visualstudio.microsoft.com/visual-cpp-build-tools/
-   - Select "Desktop development with C++" workload
-   - This is required for building native dependencies on Windows
-
-3. **Verify Installation**:
-   ```bash
-   rustc --version
-   cargo --version
-   ```
-
-## Installation
+### Install
 
 ```bash
-cd C:\Users\matte\Documents\cell-culture-tracker
-npm install  # Already done! ✅
+npm install
 ```
 
-## Development
+### Run Desktop App (Recommended)
 
 ```bash
 npm run tauri:dev
 ```
 
-This starts:
-- Vite dev server on http://localhost:5173
-- Tauri desktop app window
-- Hot reload for code changes
+### Run Web-Only Mock Mode (No Tauri Window)
 
-## Building
+```bash
+npm run dev
+```
+
+This mode uses localStorage mock persistence and is useful for quick UI iteration.
+
+## Build & Package
 
 ```bash
 npm run tauri:build
 ```
 
-Creates:
-- Windows: `msi` and `nsis` installers in `src-tauri/target/release/`
-- macOS: `.dmg` and `.app` in `src-tauri/target/release/`
+Output installers/bundles are generated by Tauri under `src-tauri/target/release/` according to OS target.
 
-## Key Algorithms
+## Usage Workflow
 
-### Density-Dependent Growth
-As cells approach maximum confluency, their doubling time increases:
-```
-adjustedDT = baseDT × 2^(densityRatio²)
-```
+1. Create cell lines and define growth thresholds
+2. Add incubators
+3. Create flasks (optional flask name + type + starting state)
+4. Record periodic measurements
+5. Passage individual or multiple selected flasks
+6. Organize flasks into visual groups
+7. Export CSV for analysis/reporting
 
-This implements realistic log-to-stationary phase transition.
+## Security, Privacy, and Trust
 
-### Measurement Recalculation
-When measured cell density is recorded, the growth trajectory restarts from that point until the next measurement, ensuring accuracy.
+- Local-first by default; no cloud dependency required
+- No mandatory external account
+- Data stays on device unless you explicitly export
+- Designed for operational traceability and reproducibility
 
-### Batch Passages
-Multiple flasks can be passaged simultaneously with identical parameters, but each flask's history remains independent and editable.
+## Operational Notes
 
-## Future Enhancements
+- Manual drag ordering is disabled when sort mode is not `Manual`
+- Delete uses a short undo window before commit
+- Large bundled JS chunk warning exists in current Vite build; functional but can be optimized later with code-splitting
 
-- Well-plate support (currently reserved in schema)
-- Multi-user support (single-user focus for now)
-- Real-time notifications for ready-to-passage cultures
-- Advanced analytics and reporting
-- Cloud sync (local-first, with sync option)
+## Development Tips
 
-## Data Persistence
+- Run type checks:
+  ```bash
+  npx tsc --noEmit
+  ```
+- Check Rust compile:
+  ```bash
+  cargo check -p cell-culture-tracker
+  ```
+- Frontend build:
+  ```bash
+  npm run build
+  ```
 
-All data is stored in a local SQLite database (`cell_culture.db`) in the app data directory. No internet connection or server required.
+## Roadmap Ideas
+
+- Optional multi-user sync layer
+- PDF audit report generator
+- Notification engine for scheduled interventions
+- Advanced analytics (growth-rate deviation, anomaly detection)
+
+## Contributing
+
+PRs are welcome. Please include:
+
+- a clear problem statement
+- reproducible test steps
+- screenshots/GIFs for UI changes
+- any schema migration notes
 
 ## License
 

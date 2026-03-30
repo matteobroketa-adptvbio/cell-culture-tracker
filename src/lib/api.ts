@@ -39,6 +39,27 @@ function setStore<T>(key: string, value: T[]): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+function normalizeFlaskType(value: unknown): Flask["flaskType"] {
+  return value === "T25" || value === "T75" || value === "T150" ? value : "T75";
+}
+
+function normalizeFlask(flask: Flask): Flask {
+  const normalizedName = typeof flask.flaskName === "string" ? flask.flaskName.trim() : "";
+  return {
+    ...flask,
+    flaskName: normalizedName || undefined,
+    flaskType: normalizeFlaskType((flask as Partial<Flask>).flaskType),
+  };
+}
+
+function getMockFlasks(): Flask[] {
+  return getStore<Flask>(STORAGE_KEYS.flasks).map(normalizeFlask);
+}
+
+function setMockFlasks(flasks: Flask[]): void {
+  setStore(STORAGE_KEYS.flasks, flasks.map(normalizeFlask));
+}
+
 function getLatestMockDensity(
   flask: Flask,
   passages: FlaskPassageHistory[],
@@ -83,12 +104,24 @@ function toCsv(headers: string[], rows: unknown[][]): string {
 
 // Mock implementation for browser-only workflow.
 const createMockInvoke = (): InvokeFn => {
+  const touchMockFlask = (flaskId: string) => {
+    const flasks = getMockFlasks();
+    const flaskIndex = flasks.findIndex((flask) => flask.id === flaskId);
+    if (flaskIndex >= 0) {
+      flasks[flaskIndex] = {
+        ...flasks[flaskIndex],
+        updatedAt: nowIso(),
+      };
+      setMockFlasks(flasks);
+    }
+  };
+
   const executeMockPassage = (
     flaskId: string,
     dilutionFactor: number,
     volume: number,
   ): FlaskPassageHistory => {
-    const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+    const flasks = getMockFlasks();
     const passages = getStore<FlaskPassageHistory>(STORAGE_KEYS.passages);
     const measurements = getStore<FlaskMeasurement>(STORAGE_KEYS.measurements);
     const flaskIndex = flasks.findIndex((flask) => flask.id === flaskId);
@@ -120,7 +153,7 @@ const createMockInvoke = (): InvokeFn => {
       initialCellCount: cellDensityAtPassage * volume,
       updatedAt: nowIso(),
     };
-    setStore(STORAGE_KEYS.flasks, flasks);
+    setMockFlasks(flasks);
 
     return newPassage;
   };
@@ -169,14 +202,11 @@ const createMockInvoke = (): InvokeFn => {
         const cellLines = getStore<CellLine>(STORAGE_KEYS.cellLines).filter((line) => line.id !== id);
         setStore(STORAGE_KEYS.cellLines, cellLines);
 
-        const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+        const flasks = getMockFlasks();
         const removedFlaskIds = new Set(
           flasks.filter((flask) => flask.cellLineId === id).map((flask) => flask.id),
         );
-        setStore(
-          STORAGE_KEYS.flasks,
-          flasks.filter((flask) => flask.cellLineId !== id),
-        );
+        setMockFlasks(flasks.filter((flask) => flask.cellLineId !== id));
         setStore(
           STORAGE_KEYS.measurements,
           getStore<FlaskMeasurement>(STORAGE_KEYS.measurements).filter(
@@ -232,14 +262,11 @@ const createMockInvoke = (): InvokeFn => {
           getStore<Incubator>(STORAGE_KEYS.incubators).filter((incubator) => incubator.id !== id),
         );
 
-        const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+        const flasks = getMockFlasks();
         const removedFlaskIds = new Set(
           flasks.filter((flask) => flask.incubatorId === id).map((flask) => flask.id),
         );
-        setStore(
-          STORAGE_KEYS.flasks,
-          flasks.filter((flask) => flask.incubatorId !== id),
-        );
+        setMockFlasks(flasks.filter((flask) => flask.incubatorId !== id));
         setStore(
           STORAGE_KEYS.measurements,
           getStore<FlaskMeasurement>(STORAGE_KEYS.measurements).filter(
@@ -256,12 +283,14 @@ const createMockInvoke = (): InvokeFn => {
       }
 
       case "create_flask": {
-        const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+        const flasks = getMockFlasks();
         const createdAt = nowIso();
         const newFlask: Flask = {
           id: newId(),
           incubatorId: String(args.incubatorId),
           cellLineId: String(args.cellLineId),
+          flaskName: args.flaskName ? String(args.flaskName).trim() : undefined,
+          flaskType: String(args.flaskType || "T75") as Flask["flaskType"],
           volume: Number(args.volume),
           passageNumber: Number(args.passageNumber),
           initialCellDensity: Number(args.initialCellDensity),
@@ -270,23 +299,37 @@ const createMockInvoke = (): InvokeFn => {
           updatedAt: createdAt,
         };
         flasks.push(newFlask);
-        setStore(STORAGE_KEYS.flasks, flasks);
+        setMockFlasks(flasks);
         return newFlask;
+      }
+
+      case "update_flask_name": {
+        const id = String(args.id);
+        const flasks = getMockFlasks();
+        const index = flasks.findIndex((flask) => flask.id === id);
+        if (index < 0) {
+          throw new Error("Flask not found");
+        }
+        const normalizedName = args.flaskName ? String(args.flaskName).trim() : "";
+        flasks[index] = {
+          ...flasks[index],
+          flaskName: normalizedName || undefined,
+          updatedAt: nowIso(),
+        };
+        setMockFlasks(flasks);
+        return flasks[index];
       }
 
       case "get_flasks": {
         const incubatorId = String(args.incubatorId);
-        return getStore<Flask>(STORAGE_KEYS.flasks).filter(
+        return getMockFlasks().filter(
           (flask) => flask.incubatorId === incubatorId,
         );
       }
 
       case "delete_flask": {
         const id = String(args.id);
-        setStore(
-          STORAGE_KEYS.flasks,
-          getStore<Flask>(STORAGE_KEYS.flasks).filter((flask) => flask.id !== id),
-        );
+        setMockFlasks(getMockFlasks().filter((flask) => flask.id !== id));
         setStore(
           STORAGE_KEYS.measurements,
           getStore<FlaskMeasurement>(STORAGE_KEYS.measurements).filter(
@@ -314,6 +357,7 @@ const createMockInvoke = (): InvokeFn => {
         };
         measurements.push(newMeasurement);
         setStore(STORAGE_KEYS.measurements, measurements);
+        touchMockFlask(newMeasurement.flaskId);
         return newMeasurement;
       }
 
@@ -337,17 +381,24 @@ const createMockInvoke = (): InvokeFn => {
           notes: args.notes ? String(args.notes) : undefined,
         };
         setStore(STORAGE_KEYS.measurements, measurements);
+        touchMockFlask(measurements[index].flaskId);
         return measurements[index];
       }
 
       case "delete_measurement": {
         const id = String(args.id);
+        const existing = getStore<FlaskMeasurement>(STORAGE_KEYS.measurements).find(
+          (measurement) => measurement.id === id,
+        );
         setStore(
           STORAGE_KEYS.measurements,
           getStore<FlaskMeasurement>(STORAGE_KEYS.measurements).filter(
             (measurement) => measurement.id !== id,
           ),
         );
+        if (existing) {
+          touchMockFlask(existing.flaskId);
+        }
         return undefined;
       }
 
@@ -385,13 +436,14 @@ const createMockInvoke = (): InvokeFn => {
           cellDensityAtPassage: recalculatedDensity,
         };
         setStore(STORAGE_KEYS.passages, passages);
+        touchMockFlask(existing.flaskId);
 
         // Update flask snapshot if this is the latest passage for the flask.
         const latestPassage = passages
           .filter((passage) => passage.flaskId === existing.flaskId)
           .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
         if (latestPassage && latestPassage.id === existing.id) {
-          const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+          const flasks = getMockFlasks();
           const flaskIndex = flasks.findIndex((flask) => flask.id === existing.flaskId);
           if (flaskIndex >= 0) {
             flasks[flaskIndex] = {
@@ -402,7 +454,7 @@ const createMockInvoke = (): InvokeFn => {
               initialCellCount: recalculatedDensity * volume,
               updatedAt: nowIso(),
             };
-            setStore(STORAGE_KEYS.flasks, flasks);
+            setMockFlasks(flasks);
           }
         }
 
@@ -424,13 +476,14 @@ const createMockInvoke = (): InvokeFn => {
       case "export_to_csv": {
         const incubators = getStore<Incubator>(STORAGE_KEYS.incubators);
         const cellLines = getStore<CellLine>(STORAGE_KEYS.cellLines);
-        const flasks = getStore<Flask>(STORAGE_KEYS.flasks);
+        const flasks = getMockFlasks();
         const measurements = getStore<FlaskMeasurement>(STORAGE_KEYS.measurements);
         const passages = getStore<FlaskPassageHistory>(STORAGE_KEYS.passages);
 
         const headers = [
           "recordType",
           "id",
+          "flaskType",
           "incubatorId",
           "cellLineId",
           "flaskId",
@@ -452,6 +505,7 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "incubator",
             incubator.id,
+            "",
             incubator.id,
             "",
             "",
@@ -473,6 +527,7 @@ const createMockInvoke = (): InvokeFn => {
             "cellLine",
             line.id,
             "",
+            "",
             line.id,
             "",
             line.name,
@@ -492,10 +547,11 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "flask",
             flask.id,
+            flask.flaskType,
             flask.incubatorId,
             flask.cellLineId,
             flask.id,
-            "",
+            flask.flaskName || "",
             "",
             flask.passageNumber,
             flask.initialCellDensity,
@@ -512,6 +568,7 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "measurement",
             measurement.id,
+            flasks.find((f) => f.id === measurement.flaskId)?.flaskType || "",
             "",
             "",
             measurement.flaskId,
@@ -532,6 +589,7 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "passage",
             passage.id,
+            flasks.find((f) => f.id === passage.flaskId)?.flaskType || "",
             "",
             "",
             passage.flaskId,
@@ -601,14 +659,18 @@ export async function deleteIncubator(id: string): Promise<void> {
 export async function createFlask(
   incubatorId: string,
   cellLineId: string,
+  flaskType: Flask["flaskType"],
   volume: number,
   passageNumber: number,
   initialCellDensity: number,
   initialCellCount: number,
+  flaskName?: string,
 ): Promise<Flask> {
   return invoke("create_flask", {
     incubatorId,
     cellLineId,
+    flaskName,
+    flaskType,
     volume,
     passageNumber,
     initialCellDensity,
@@ -622,6 +684,13 @@ export async function getFlasks(incubatorId: string): Promise<Flask[]> {
 
 export async function deleteFlask(id: string): Promise<void> {
   return invoke("delete_flask", { id });
+}
+
+export async function updateFlaskName(
+  id: string,
+  flaskName?: string,
+): Promise<Flask> {
+  return invoke("update_flask_name", { id, flaskName });
 }
 
 // Cell line API
@@ -737,3 +806,4 @@ export async function batchPassageFlasks(
 export async function exportToCSV(): Promise<string> {
   return invoke("export_to_csv");
 }
+

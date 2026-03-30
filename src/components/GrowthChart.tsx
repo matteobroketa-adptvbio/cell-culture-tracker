@@ -16,6 +16,8 @@ export default function GrowthChart({
   yellowThreshold,
   redThreshold,
 }: GrowthChartProps) {
+  const isDarkMode = document.documentElement.getAttribute("data-theme") === "dark";
+
   // Convert growth data to chart format
   const chartData = growthData.map((point) => ({
     time: point.timestamp.getTime(),
@@ -36,24 +38,59 @@ export default function GrowthChart({
     measured: measurementMap.has(point.time) ? measurementMap.get(point.time) : undefined,
   }));
 
+  const allDensities = [
+    ...growthData.map((point) => point.density),
+    ...measurements.map((measurement) => measurement.measuredCellDensity),
+    yellowThreshold,
+    redThreshold,
+  ].filter((density) => Number.isFinite(density) && density > 0) as number[];
+
+  const minDensity = allDensities.length > 0 ? Math.min(...allDensities) : 1;
+  const maxDensityBound = Math.max(maxDensity * 1.2, minDensity * 10);
+  const minExponent = Math.max(0, Math.floor(Math.log10(minDensity)));
+  const maxExponent = Math.ceil(Math.log10(maxDensityBound));
+  const yTicks = Array.from({ length: maxExponent - minExponent + 1 }, (_, index) =>
+    Math.pow(10, minExponent + index),
+  );
+
+  const formatAxisScientificTick = (value: number): string => {
+    if (!Number.isFinite(value) || value <= 0) {
+      return "0";
+    }
+    const exponent = Math.round(Math.log10(value));
+    return `1e${exponent}`;
+  };
+
   return (
     <div className="w-full h-64 border border-gray-300 rounded bg-white p-2">
       {mergedData.length > 0 ? (
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={mergedData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid strokeDasharray="3 3" stroke={isDarkMode ? "#334155" : "#e5e7eb"} />
             <XAxis
               dataKey="timeStr"
-              tick={{ fontSize: 10 }}
+              tick={{ fontSize: 10, fill: isDarkMode ? "#cbd5e1" : "#374151" }}
               interval={Math.max(0, Math.floor(mergedData.length / 5))}
             />
             <YAxis
               scale="log"
-              domain={[1, maxDensity * 1.2]}
-              label={{ value: "Cell Density (cells/mL)", angle: -90, position: "insideLeft" }}
-              tick={{ fontSize: 10 }}
+              domain={[Math.pow(10, minExponent), Math.pow(10, maxExponent)]}
+              ticks={yTicks}
+              tickFormatter={formatAxisScientificTick}
+              label={{
+                value: "Cell Density (cells/mL)",
+                angle: -90,
+                position: "insideLeft",
+                style: { fill: isDarkMode ? "#cbd5e1" : "#374151", fontSize: 11 },
+              }}
+              tick={{ fontSize: 10, fill: isDarkMode ? "#cbd5e1" : "#374151" }}
             />
             <Tooltip
+              contentStyle={{
+                background: isDarkMode ? "#0f172a" : "#ffffff",
+                border: `1px solid ${isDarkMode ? "#334155" : "#d1d5db"}`,
+                color: isDarkMode ? "#e2e8f0" : "#111827",
+              }}
               formatter={(value: unknown) =>
                 typeof value === "number" ? formatScientific(value) : "-"
               }
@@ -62,7 +99,7 @@ export default function GrowthChart({
                 return point ? point.timeStr : "";
               }}
             />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Legend wrapperStyle={{ fontSize: 12, color: isDarkMode ? "#e2e8f0" : "#111827" }} />
 
             {/* Theoretical growth line */}
             <Line

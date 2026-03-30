@@ -46,6 +46,7 @@ fn main() {
       commands::create_flask,
       commands::get_flasks,
       commands::delete_flask,
+      commands::update_flask_name,
       
       // Cell line commands
       commands::create_cell_line,

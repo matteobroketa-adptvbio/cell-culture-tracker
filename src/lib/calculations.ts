@@ -154,3 +154,77 @@ export function getCurrentDensity(
 
   return currentDensity;
 }
+
+/**
+ * Returns the latest recorded volume from measurement/passage history.
+ * Falls back to the flask base volume when no history exists.
+ */
+export function getLatestRecordedVolume(
+  passages: FlaskPassageHistory[],
+  measurements: FlaskMeasurement[],
+  fallbackVolume: number,
+  asOfTime: Date = new Date(),
+): number {
+  const latestMeasurement = measurements
+    .filter((m) => new Date(m.timestamp) <= asOfTime)
+    .slice()
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+
+  const latestPassage = passages
+    .filter((p) => new Date(p.timestamp) <= asOfTime)
+    .slice()
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+
+  if (!latestMeasurement && !latestPassage) {
+    return fallbackVolume;
+  }
+  if (!latestMeasurement) {
+    return latestPassage!.volume;
+  }
+  if (!latestPassage) {
+    return latestMeasurement.volume;
+  }
+
+  return new Date(latestMeasurement.timestamp) >= new Date(latestPassage.timestamp)
+    ? latestMeasurement.volume
+    : latestPassage.volume;
+}
+
+/**
+ * Estimates hours required to reach a target density from current density.
+ * Returns null when target is unreachable within maxHours.
+ */
+export function estimateHoursToDensity(
+  currentDensity: number,
+  targetDensity: number,
+  cellLine: CellLine,
+  maxHours = 240,
+): number | null {
+  if (!Number.isFinite(currentDensity) || !Number.isFinite(targetDensity)) {
+    return null;
+  }
+  if (targetDensity <= currentDensity) {
+    return 0;
+  }
+
+  let density = Math.max(currentDensity, 1);
+  let elapsed = 0;
+  const stepHours = 0.5;
+
+  while (elapsed <= maxHours) {
+    const doublingTime = getAdjustedDoublingTime(density, cellLine);
+    density = density * Math.pow(2, stepHours / doublingTime);
+    density = Math.min(density, cellLine.maxDensity);
+    elapsed += stepHours;
+
+    if (density >= targetDensity) {
+      return elapsed;
+    }
+
+    if (density >= cellLine.maxDensity) {
+      break;
+    }
+  }
+
+  return null;
+}

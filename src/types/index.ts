@@ -29,6 +29,8 @@ export interface Flask {
   id: string;
   incubatorId: string;
   cellLineId: string;
+  flaskName?: string;
+  flaskType: "T25" | "T75" | "T150";
   passageNumber: number;
   volume: number; // mL
   initialCellDensity: number; // cells/mL when created

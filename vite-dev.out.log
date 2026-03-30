@@ -1,0 +1,89 @@
+
+> cell-culture-tracker@0.1.0 dev
+> vite
+
+
+  [32m[1mVITE[22m v4.5.14[39m  [2mready in [0m[1m345[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+[2m  [32m➜[39m  [1mNetwork[22m[2m: use [22m[1m--host[22m[2m to expose[22m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh[22m[2m to show help[22m
+[2m19:26:47[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:26:56[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css[22m
+[2m19:27:13[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:28:53[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:29:01[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m19:29:16[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m19:29:27[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:30:50[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:35:19[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2msrc/types/index.ts[22m
+[2m19:35:59[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:36:28[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:38:55[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:39:04[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m19:43:02[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:43:16[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m19:43:29[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskDetailsPanel.tsx, /src/index.css[22m
+[2m19:43:53[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/CellLineManager.tsx, /src/index.css[22m
+[2m19:45:06[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/CellLineManager.tsx, /src/index.css[22m
+[2m19:45:43[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css[22m
+[2m19:46:03[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m19:46:19[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:46:32[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:46:54[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:47:12[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskDetailsPanel.tsx, /src/index.css[22m
+[2m19:49:11[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m19:54:51[22m [36m[1m[vite][22m[39m [32mpage reload [39m[2msrc/types/index.ts[22m
+[2m19:56:09[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css, /src/components/CellLineManager.tsx, /src/components/IncubatorTabs.tsx, /src/components/FlaskGrid.tsx, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m19:56:24[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m19:56:39[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskDetailsPanel.tsx, /src/index.css[22m
+[2m19:56:43[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskDetailsPanel.tsx, /src/index.css[22m
+[2m19:57:13[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m19:57:35[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m19:57:58[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/GrowthChart.tsx, /src/index.css[22m
+[2m19:58:46[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m20:32:04[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:32:14[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:32:19[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:32:25[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:32:47[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m20:33:41[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m20:33:54[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m20:39:19[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:39:33[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:39:48[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:39:56[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:40:11[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:40:18[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:40:36[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m20:40:49[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:40:57[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m20:46:48[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/FlaskDetailsPanel.tsx, /src/components/FlaskItem.tsx[22m
+[2m20:47:16[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskItem.tsx, /src/index.css[22m
+[2m20:47:25[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:47:33[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:47:44[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:08[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:15[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:23[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:32[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:38[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:48:48[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:49:03[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:49:10[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:49:27[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:49:48[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:49:55[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:50:03[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:50:14[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:50:21[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:50:29[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:50:52[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:51:00[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:51:22[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:51:31[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:52:27[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css[22m
+[2m20:52:45[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:52:55[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:53:02[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/components/FlaskGrid.tsx, /src/index.css[22m
+[2m20:53:08[22m [36m[1m[vite][22m[39m [32mhmr update [39m[2m/src/index.css[22m

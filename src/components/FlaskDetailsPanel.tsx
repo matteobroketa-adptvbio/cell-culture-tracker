@@ -10,6 +10,7 @@ import {
   getMeasurements,
   getPassageHistory,
   passageFlask,
+  updateFlaskName,
 } from "../lib/api";
 import {
   formatNumberWithCommas,
@@ -20,6 +21,7 @@ import {
   calculateTheoreticalGrowth,
   getCurrentDensity,
   getFlaskStatus,
+  getLatestRecordedVolume,
 } from "../lib/calculations";
 import GrowthChart from "./GrowthChart";
 
@@ -45,6 +47,8 @@ export default function FlaskDetailsPanel({
   const [passages, setPassages] = useState<FlaskPassageHistory[]>([]);
   const [activeMeasurement, setActiveMeasurement] = useState<FlaskMeasurement | null>(null);
   const [activePassage, setActivePassage] = useState<FlaskPassageHistory | null>(null);
+  const [flaskNameInput, setFlaskNameInput] = useState(flask.flaskName || "");
+  const [isSavingFlaskName, setIsSavingFlaskName] = useState(false);
 
   // Measurement form state
   const [measuredDensityDisplay, setMeasuredDensityDisplay] = useState("");
@@ -87,16 +91,19 @@ export default function FlaskDetailsPanel({
     });
     setMeasurementVolume(flask.volume.toString());
     setPassageVolume(flask.volume.toString());
-  }, [flask.id, flask.volume]);
+    setFlaskNameInput(flask.flaskName || "");
+  }, [flask.id, flask.volume, flask.flaskName]);
 
   const {
     currentDensity,
     currentCellCount,
+    currentVolume,
     currentPassageNumber,
     status,
   }: {
     currentDensity: number;
     currentCellCount: number;
+    currentVolume: number;
     currentPassageNumber: number;
     status: "healthy" | "ready" | "overconfluent";
   } = useMemo(() => {
@@ -104,6 +111,7 @@ export default function FlaskDetailsPanel({
       return {
         currentDensity: flask.initialCellDensity,
         currentCellCount: flask.initialCellCount,
+        currentVolume: flask.volume,
         currentPassageNumber: flask.passageNumber,
         status: "healthy",
       };
@@ -118,7 +126,8 @@ export default function FlaskDetailsPanel({
       flask.initialCellDensity,
       new Date(flask.createdAt),
     );
-    const cellCount = density * flask.volume;
+    const volume = getLatestRecordedVolume(sortedPassages, sortedMeasurements, flask.volume, now);
+    const cellCount = density * volume;
     const latestPassage = sortedPassages[sortedPassages.length - 1];
     const passageNum = latestPassage ? latestPassage.passageNumber : flask.passageNumber;
     const flaskStatus = getFlaskStatus(density, cellLine);
@@ -126,6 +135,7 @@ export default function FlaskDetailsPanel({
     return {
       currentDensity: density,
       currentCellCount: cellCount,
+      currentVolume: volume,
       currentPassageNumber: passageNum,
       status: flaskStatus,
     };
@@ -282,6 +292,19 @@ export default function FlaskDetailsPanel({
     }
   };
 
+  const handleSaveFlaskName = async () => {
+    try {
+      setIsSavingFlaskName(true);
+      await updateFlaskName(flask.id, flaskNameInput.trim() || undefined);
+      onFlaskUpdated?.();
+    } catch (error) {
+      console.error("Failed to update flask name:", error);
+      alert("Failed to update flask name");
+    } finally {
+      setIsSavingFlaskName(false);
+    }
+  };
+
   return (
     <>
       <div className="w-80 bg-white border-l overflow-y-auto shadow-lg">
@@ -339,8 +362,39 @@ export default function FlaskDetailsPanel({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Volume</label>
-              <div>{flask.volume} mL</div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Flask Name</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={flaskNameInput}
+                  onChange={(e) => setFlaskNameInput(e.target.value)}
+                  className="flex-1 px-3 py-2 border rounded"
+                  placeholder="Optional name for this flask"
+                  maxLength={80}
+                />
+                <button
+                  onClick={handleSaveFlaskName}
+                  disabled={isSavingFlaskName}
+                  className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {isSavingFlaskName ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Cell Line</label>
+              <div>{cellLine?.name || "Unknown"}</div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Flask Type</label>
+              <div>{flask.flaskType}</div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Current Volume</label>
+              <div>{currentVolume} mL</div>
             </div>
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded">
@@ -638,4 +692,3 @@ export default function FlaskDetailsPanel({
     </>
   );
 }
-

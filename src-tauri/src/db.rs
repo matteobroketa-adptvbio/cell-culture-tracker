@@ -49,6 +49,8 @@ impl Database {
         id TEXT PRIMARY KEY,
         incubator_id TEXT NOT NULL,
         cell_line_id TEXT NOT NULL,
+        flask_name TEXT,
+        flask_type TEXT NOT NULL DEFAULT 'T75',
         passage_number INTEGER NOT NULL,
         volume REAL NOT NULL,
         initial_cell_density REAL NOT NULL DEFAULT 0.0,
@@ -88,6 +90,18 @@ impl Database {
     )?;
 
     // Migration safety for older local databases.
+    Self::ensure_column(
+      conn,
+      "flasks",
+      "flask_name",
+      "TEXT",
+    )?;
+    Self::ensure_column(
+      conn,
+      "flasks",
+      "flask_type",
+      "TEXT NOT NULL DEFAULT 'T75'",
+    )?;
     Self::ensure_column(
       conn,
       "flasks",
@@ -234,14 +248,16 @@ pub fn delete_incubator(db: &Connection, id: &str) -> SqliteResult<()> {
 pub fn create_flask(db: &Connection, flask: &Flask) -> SqliteResult<()> {
   db.execute(
     "INSERT INTO flasks (
-      id, incubator_id, cell_line_id, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     rusqlite::params![
       &flask.id,
       &flask.incubator_id,
       &flask.cell_line_id,
+      &flask.flask_name,
+      &flask.flask_type,
       flask.passage_number,
       flask.volume,
       flask.initial_cell_density,
@@ -256,7 +272,7 @@ pub fn create_flask(db: &Connection, flask: &Flask) -> SqliteResult<()> {
 pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask>> {
   let mut stmt = db.prepare(
     "SELECT
-      id, incubator_id, cell_line_id, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      WHERE incubator_id = ?1
@@ -267,12 +283,14 @@ pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask
       id: row.get(0)?,
       incubator_id: row.get(1)?,
       cell_line_id: row.get(2)?,
-      passage_number: row.get(3)?,
-      volume: row.get(4)?,
-      initial_cell_density: row.get(5)?,
-      initial_cell_count: row.get(6)?,
-      created_at: row.get(7)?,
-      updated_at: row.get(8)?,
+      flask_name: row.get(3)?,
+      flask_type: row.get(4)?,
+      passage_number: row.get(5)?,
+      volume: row.get(6)?,
+      initial_cell_density: row.get(7)?,
+      initial_cell_count: row.get(8)?,
+      created_at: row.get(9)?,
+      updated_at: row.get(10)?,
     })
   })?;
 
@@ -286,7 +304,7 @@ pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask
 pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
   let mut stmt = db.prepare(
     "SELECT
-      id, incubator_id, cell_line_id, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      ORDER BY created_at ASC",
@@ -296,12 +314,14 @@ pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
       id: row.get(0)?,
       incubator_id: row.get(1)?,
       cell_line_id: row.get(2)?,
-      passage_number: row.get(3)?,
-      volume: row.get(4)?,
-      initial_cell_density: row.get(5)?,
-      initial_cell_count: row.get(6)?,
-      created_at: row.get(7)?,
-      updated_at: row.get(8)?,
+      flask_name: row.get(3)?,
+      flask_type: row.get(4)?,
+      passage_number: row.get(5)?,
+      volume: row.get(6)?,
+      initial_cell_density: row.get(7)?,
+      initial_cell_count: row.get(8)?,
+      created_at: row.get(9)?,
+      updated_at: row.get(10)?,
     })
   })?;
 
@@ -315,7 +335,7 @@ pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
 pub fn get_flask_by_id(db: &Connection, id: &str) -> SqliteResult<Option<Flask>> {
   db.query_row(
     "SELECT
-      id, incubator_id, cell_line_id, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      WHERE id = ?1",
@@ -325,16 +345,34 @@ pub fn get_flask_by_id(db: &Connection, id: &str) -> SqliteResult<Option<Flask>>
         id: row.get(0)?,
         incubator_id: row.get(1)?,
         cell_line_id: row.get(2)?,
-        passage_number: row.get(3)?,
-        volume: row.get(4)?,
-        initial_cell_density: row.get(5)?,
-        initial_cell_count: row.get(6)?,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
+        flask_name: row.get(3)?,
+        flask_type: row.get(4)?,
+        passage_number: row.get(5)?,
+        volume: row.get(6)?,
+        initial_cell_density: row.get(7)?,
+        initial_cell_count: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
       })
     },
   )
   .optional()
+}
+
+pub fn update_flask_name(
+  db: &Connection,
+  id: &str,
+  flask_name: Option<String>,
+  updated_at: &str,
+) -> SqliteResult<()> {
+  db.execute(
+    "UPDATE flasks
+     SET flask_name = ?2,
+         updated_at = ?3
+     WHERE id = ?1",
+    rusqlite::params![id, flask_name, updated_at],
+  )?;
+  Ok(())
 }
 
 pub fn update_flask_after_passage(
@@ -362,6 +400,20 @@ pub fn update_flask_after_passage(
       initial_cell_count,
       updated_at
     ],
+  )?;
+  Ok(())
+}
+
+pub fn touch_flask_updated_at(
+  db: &Connection,
+  id: &str,
+  updated_at: &str,
+) -> SqliteResult<()> {
+  db.execute(
+    "UPDATE flasks
+     SET updated_at = ?2
+     WHERE id = ?1",
+    rusqlite::params![id, updated_at],
   )?;
   Ok(())
 }

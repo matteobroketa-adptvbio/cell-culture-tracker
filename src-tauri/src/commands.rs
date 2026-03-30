@@ -60,6 +60,22 @@ fn validate_percentage(field: &str, value: f64) -> Result<(), String> {
   Ok(())
 }
 
+fn validate_flask_type(flask_type: &str) -> Result<(), String> {
+  match flask_type {
+    "T25" | "T75" | "T150" => Ok(()),
+    _ => Err("Flask type must be one of: T25, T75, T150".to_string()),
+  }
+}
+
+fn validate_flask_name(flask_name: Option<&str>) -> Result<(), String> {
+  if let Some(name) = flask_name {
+    if name.len() > 80 {
+      return Err("Flask name must be 80 characters or fewer".to_string());
+    }
+  }
+  Ok(())
+}
+
 fn validate_cell_line_thresholds(
   yellow_alert_threshold: f64,
   red_alert_threshold: f64,
@@ -131,6 +147,7 @@ struct ExportRow {
   record_type: String,
   id: String,
   name: Option<String>,
+  flask_type: Option<String>,
   incubator_id: Option<String>,
   incubator_name: Option<String>,
   cell_line_id: Option<String>,
@@ -215,6 +232,8 @@ pub fn create_flask(
   state: State<'_, AppState>,
   incubator_id: String,
   cell_line_id: String,
+  flask_name: Option<String>,
+  flask_type: String,
   volume: f64,
   passage_number: i32,
   initial_cell_density: f64,
@@ -227,6 +246,9 @@ pub fn create_flask(
   validate_non_negative_int("Passage number", passage_number)?;
   validate_non_negative("Initial cell density", initial_cell_density)?;
   validate_non_negative("Initial cell count", initial_cell_count)?;
+  let normalized_flask_name = normalize_optional_text(flask_name);
+  validate_flask_name(normalized_flask_name.as_deref())?;
+  validate_flask_type(flask_type.trim())?;
 
   let conn = get_connection(&state)?;
   if db::get_incubator_by_id(&conn, &incubator_id)
@@ -245,6 +267,8 @@ pub fn create_flask(
   let flask = Flask::new(
     incubator_id,
     cell_line_id,
+    normalized_flask_name,
+    flask_type.trim().to_string(),
     passage_number,
     volume,
     initial_cell_density,
@@ -273,6 +297,27 @@ pub fn delete_flask(state: State<'_, AppState>, id: String) -> Result<(), String
   }
   let conn = get_connection(&state)?;
   db::delete_flask(&conn, &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_flask_name(
+  state: State<'_, AppState>,
+  id: String,
+  flask_name: Option<String>,
+) -> Result<Flask, String> {
+  if id.trim().is_empty() {
+    return Err("Flask id is required".to_string());
+  }
+  let normalized_name = normalize_optional_text(flask_name);
+  validate_flask_name(normalized_name.as_deref())?;
+
+  let conn = get_connection(&state)?;
+  db::update_flask_name(&conn, &id, normalized_name, &Utc::now().to_rfc3339())
+    .map_err(|e| e.to_string())?;
+
+  db::get_flask_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Flask not found after update".to_string())
 }
 
 #[tauri::command]
@@ -384,6 +429,8 @@ pub fn add_measurement(
     normalize_optional_text(notes),
   );
   db::add_measurement(&conn, &measurement).map_err(|e| e.to_string())?;
+  db::touch_flask_updated_at(&conn, &measurement.flask_id, &Utc::now().to_rfc3339())
+    .map_err(|e| e.to_string())?;
   Ok(measurement)
 }
 
@@ -427,6 +474,8 @@ pub fn edit_measurement(
     normalized_notes.clone(),
   )
   .map_err(|e| e.to_string())?;
+  db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+    .map_err(|e| e.to_string())?;
 
   Ok(FlaskMeasurement {
     id: existing.id,
@@ -444,7 +493,13 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
     return Err("Measurement id is required".to_string());
   }
   let conn = get_connection(&state)?;
-  db::delete_measurement(&conn, &id).map_err(|e| e.to_string())
+  let existing = db::get_measurement_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Measurement not found".to_string())?;
+  db::delete_measurement(&conn, &id).map_err(|e| e.to_string())?;
+  db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+    .map_err(|e| e.to_string())?;
+  Ok(())
 }
 
 #[tauri::command]
@@ -510,6 +565,9 @@ pub fn edit_passage(
         &updated_at,
       )
       .map_err(|e| e.to_string())?;
+    } else {
+      db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+        .map_err(|e| e.to_string())?;
     }
   }
 
@@ -584,6 +642,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         record_type: "incubator".to_string(),
         id: incubator.id,
         name: Some(incubator.name),
+        flask_type: None,
         incubator_id: None,
         incubator_name: None,
         cell_line_id: None,
@@ -609,6 +668,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         record_type: "cell_line".to_string(),
         id: cell_line.id,
         name: Some(cell_line.name),
+        flask_type: None,
         incubator_id: None,
         incubator_name: None,
         cell_line_id: None,
@@ -636,7 +696,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
       .serialize(ExportRow {
         record_type: "flask".to_string(),
         id: flask.id.clone(),
-        name: None,
+        name: flask.flask_name.clone(),
+        flask_type: Some(flask.flask_type.clone()),
         incubator_id: Some(flask.incubator_id.clone()),
         incubator_name: incubator_names.get(&flask.incubator_id).cloned(),
         cell_line_id: Some(flask.cell_line_id.clone()),
@@ -663,6 +724,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         record_type: "measurement".to_string(),
         id: measurement.id,
         name: None,
+        flask_type: flask.map(|f| f.flask_type.clone()),
         incubator_id: flask.map(|f| f.incubator_id.clone()),
         incubator_name: flask.and_then(|f| incubator_names.get(&f.incubator_id).cloned()),
         cell_line_id: flask.map(|f| f.cell_line_id.clone()),
@@ -689,6 +751,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         record_type: "passage".to_string(),
         id: passage.id,
         name: None,
+        flask_type: flask.map(|f| f.flask_type.clone()),
         incubator_id: flask.map(|f| f.incubator_id.clone()),
         incubator_name: flask.and_then(|f| incubator_names.get(&f.incubator_id).cloned()),
         cell_line_id: flask.map(|f| f.cell_line_id.clone()),
