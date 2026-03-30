@@ -51,6 +51,7 @@ impl Database {
         cell_line_id TEXT NOT NULL,
         flask_name TEXT,
         flask_type TEXT NOT NULL DEFAULT 'T75',
+        medium TEXT,
         passage_number INTEGER NOT NULL,
         volume REAL NOT NULL,
         initial_cell_density REAL NOT NULL DEFAULT 0.0,
@@ -67,6 +68,7 @@ impl Database {
         timestamp TEXT NOT NULL,
         measured_cell_density REAL NOT NULL,
         volume REAL NOT NULL,
+        operator_initials TEXT,
         notes TEXT,
         FOREIGN KEY (flask_id) REFERENCES flasks(id) ON DELETE CASCADE
       );
@@ -79,13 +81,53 @@ impl Database {
         dilution_factor REAL NOT NULL,
         cell_density_at_passage REAL NOT NULL,
         volume REAL NOT NULL,
+        operator_initials TEXT,
         FOREIGN KEY (flask_id) REFERENCES flasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS plates (
+        id TEXT PRIMARY KEY,
+        incubator_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        format INTEGER NOT NULL,
+        is_mixed INTEGER NOT NULL DEFAULT 0,
+        primary_cell_line_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (incubator_id) REFERENCES incubators(id) ON DELETE CASCADE,
+        FOREIGN KEY (primary_cell_line_id) REFERENCES cell_lines(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS plate_wells (
+        id TEXT PRIMARY KEY,
+        plate_id TEXT NOT NULL,
+        well_key TEXT NOT NULL,
+        cell_line_id TEXT,
+        seeding_density REAL,
+        notes TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (plate_id) REFERENCES plates(id) ON DELETE CASCADE,
+        FOREIGN KEY (cell_line_id) REFERENCES cell_lines(id) ON DELETE SET NULL,
+        UNIQUE(plate_id, well_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        operator_initials TEXT,
+        details TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_flasks_incubator ON flasks(incubator_id);
       CREATE INDEX IF NOT EXISTS idx_flasks_cell_line ON flasks(cell_line_id);
       CREATE INDEX IF NOT EXISTS idx_measurements_flask ON flask_measurements(flask_id);
       CREATE INDEX IF NOT EXISTS idx_passage_history_flask ON flask_passage_history(flask_id);
+      CREATE INDEX IF NOT EXISTS idx_plates_incubator ON plates(incubator_id);
+      CREATE INDEX IF NOT EXISTS idx_plate_wells_plate ON plate_wells(plate_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_events_timestamp ON audit_events(timestamp);
       "#,
     )?;
 
@@ -105,6 +147,12 @@ impl Database {
     Self::ensure_column(
       conn,
       "flasks",
+      "medium",
+      "TEXT",
+    )?;
+    Self::ensure_column(
+      conn,
+      "flasks",
       "initial_cell_density",
       "REAL NOT NULL DEFAULT 0.0",
     )?;
@@ -113,6 +161,18 @@ impl Database {
       "flasks",
       "initial_cell_count",
       "REAL NOT NULL DEFAULT 0.0",
+    )?;
+    Self::ensure_column(
+      conn,
+      "flask_measurements",
+      "operator_initials",
+      "TEXT",
+    )?;
+    Self::ensure_column(
+      conn,
+      "flask_passage_history",
+      "operator_initials",
+      "TEXT",
     )?;
 
     Ok(())
@@ -237,6 +297,15 @@ pub fn delete_incubator(db: &Connection, id: &str) -> SqliteResult<()> {
     rusqlite::params![id],
   )?;
   db.execute(
+    "DELETE FROM plate_wells
+     WHERE plate_id IN (SELECT id FROM plates WHERE incubator_id = ?1)",
+    rusqlite::params![id],
+  )?;
+  db.execute(
+    "DELETE FROM plates WHERE incubator_id = ?1",
+    rusqlite::params![id],
+  )?;
+  db.execute(
     "DELETE FROM flasks WHERE incubator_id = ?1",
     rusqlite::params![id],
   )?;
@@ -248,16 +317,17 @@ pub fn delete_incubator(db: &Connection, id: &str) -> SqliteResult<()> {
 pub fn create_flask(db: &Connection, flask: &Flask) -> SqliteResult<()> {
   db.execute(
     "INSERT INTO flasks (
-      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, medium, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     rusqlite::params![
       &flask.id,
       &flask.incubator_id,
       &flask.cell_line_id,
       &flask.flask_name,
       &flask.flask_type,
+      &flask.medium,
       flask.passage_number,
       flask.volume,
       flask.initial_cell_density,
@@ -272,7 +342,7 @@ pub fn create_flask(db: &Connection, flask: &Flask) -> SqliteResult<()> {
 pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask>> {
   let mut stmt = db.prepare(
     "SELECT
-      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, medium, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      WHERE incubator_id = ?1
@@ -285,12 +355,13 @@ pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask
       cell_line_id: row.get(2)?,
       flask_name: row.get(3)?,
       flask_type: row.get(4)?,
-      passage_number: row.get(5)?,
-      volume: row.get(6)?,
-      initial_cell_density: row.get(7)?,
-      initial_cell_count: row.get(8)?,
-      created_at: row.get(9)?,
-      updated_at: row.get(10)?,
+      medium: row.get(5)?,
+      passage_number: row.get(6)?,
+      volume: row.get(7)?,
+      initial_cell_density: row.get(8)?,
+      initial_cell_count: row.get(9)?,
+      created_at: row.get(10)?,
+      updated_at: row.get(11)?,
     })
   })?;
 
@@ -304,7 +375,7 @@ pub fn get_flasks(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Flask
 pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
   let mut stmt = db.prepare(
     "SELECT
-      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, medium, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      ORDER BY created_at ASC",
@@ -316,12 +387,13 @@ pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
       cell_line_id: row.get(2)?,
       flask_name: row.get(3)?,
       flask_type: row.get(4)?,
-      passage_number: row.get(5)?,
-      volume: row.get(6)?,
-      initial_cell_density: row.get(7)?,
-      initial_cell_count: row.get(8)?,
-      created_at: row.get(9)?,
-      updated_at: row.get(10)?,
+      medium: row.get(5)?,
+      passage_number: row.get(6)?,
+      volume: row.get(7)?,
+      initial_cell_density: row.get(8)?,
+      initial_cell_count: row.get(9)?,
+      created_at: row.get(10)?,
+      updated_at: row.get(11)?,
     })
   })?;
 
@@ -335,7 +407,7 @@ pub fn get_all_flasks(db: &Connection) -> SqliteResult<Vec<Flask>> {
 pub fn get_flask_by_id(db: &Connection, id: &str) -> SqliteResult<Option<Flask>> {
   db.query_row(
     "SELECT
-      id, incubator_id, cell_line_id, flask_name, flask_type, passage_number, volume,
+      id, incubator_id, cell_line_id, flask_name, flask_type, medium, passage_number, volume,
       initial_cell_density, initial_cell_count, created_at, updated_at
      FROM flasks
      WHERE id = ?1",
@@ -347,12 +419,13 @@ pub fn get_flask_by_id(db: &Connection, id: &str) -> SqliteResult<Option<Flask>>
         cell_line_id: row.get(2)?,
         flask_name: row.get(3)?,
         flask_type: row.get(4)?,
-        passage_number: row.get(5)?,
-        volume: row.get(6)?,
-        initial_cell_density: row.get(7)?,
-        initial_cell_count: row.get(8)?,
-        created_at: row.get(9)?,
-        updated_at: row.get(10)?,
+        medium: row.get(5)?,
+        passage_number: row.get(6)?,
+        volume: row.get(7)?,
+        initial_cell_density: row.get(8)?,
+        initial_cell_count: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
       })
     },
   )
@@ -371,6 +444,22 @@ pub fn update_flask_name(
          updated_at = ?3
      WHERE id = ?1",
     rusqlite::params![id, flask_name, updated_at],
+  )?;
+  Ok(())
+}
+
+pub fn update_flask_medium(
+  db: &Connection,
+  id: &str,
+  medium: Option<String>,
+  updated_at: &str,
+) -> SqliteResult<()> {
+  db.execute(
+    "UPDATE flasks
+     SET medium = ?2,
+         updated_at = ?3
+     WHERE id = ?1",
+    rusqlite::params![id, medium, updated_at],
   )?;
   Ok(())
 }
@@ -428,6 +517,229 @@ pub fn delete_flask(db: &Connection, id: &str) -> SqliteResult<()> {
     rusqlite::params![id],
   )?;
   db.execute("DELETE FROM flasks WHERE id = ?1", rusqlite::params![id])?;
+  Ok(())
+}
+
+// Plate operations
+pub fn create_plate(db: &Connection, plate: &Plate) -> SqliteResult<()> {
+  db.execute(
+    "INSERT INTO plates (
+      id, incubator_id, name, format, is_mixed, primary_cell_line_id, created_at, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+    rusqlite::params![
+      &plate.id,
+      &plate.incubator_id,
+      &plate.name,
+      plate.format,
+      if plate.is_mixed { 1 } else { 0 },
+      &plate.primary_cell_line_id,
+      &plate.created_at,
+      &plate.updated_at
+    ],
+  )?;
+  Ok(())
+}
+
+pub fn get_plates(db: &Connection, incubator_id: &str) -> SqliteResult<Vec<Plate>> {
+  let mut stmt = db.prepare(
+    "SELECT
+      id, incubator_id, name, format, is_mixed, primary_cell_line_id, created_at, updated_at
+     FROM plates
+     WHERE incubator_id = ?1
+     ORDER BY created_at ASC",
+  )?;
+  let rows = stmt.query_map(rusqlite::params![incubator_id], |row| {
+    Ok(Plate {
+      id: row.get(0)?,
+      incubator_id: row.get(1)?,
+      name: row.get(2)?,
+      format: row.get(3)?,
+      is_mixed: row.get::<_, i32>(4)? != 0,
+      primary_cell_line_id: row.get(5)?,
+      created_at: row.get(6)?,
+      updated_at: row.get(7)?,
+    })
+  })?;
+
+  let mut result = vec![];
+  for row in rows {
+    result.push(row?);
+  }
+  Ok(result)
+}
+
+pub fn get_all_plates(db: &Connection) -> SqliteResult<Vec<Plate>> {
+  let mut stmt = db.prepare(
+    "SELECT
+      id, incubator_id, name, format, is_mixed, primary_cell_line_id, created_at, updated_at
+     FROM plates
+     ORDER BY created_at ASC",
+  )?;
+  let rows = stmt.query_map([], |row| {
+    Ok(Plate {
+      id: row.get(0)?,
+      incubator_id: row.get(1)?,
+      name: row.get(2)?,
+      format: row.get(3)?,
+      is_mixed: row.get::<_, i32>(4)? != 0,
+      primary_cell_line_id: row.get(5)?,
+      created_at: row.get(6)?,
+      updated_at: row.get(7)?,
+    })
+  })?;
+
+  let mut result = vec![];
+  for row in rows {
+    result.push(row?);
+  }
+  Ok(result)
+}
+
+pub fn get_plate_by_id(db: &Connection, id: &str) -> SqliteResult<Option<Plate>> {
+  db.query_row(
+    "SELECT
+      id, incubator_id, name, format, is_mixed, primary_cell_line_id, created_at, updated_at
+     FROM plates
+     WHERE id = ?1",
+    rusqlite::params![id],
+    |row| {
+      Ok(Plate {
+        id: row.get(0)?,
+        incubator_id: row.get(1)?,
+        name: row.get(2)?,
+        format: row.get(3)?,
+        is_mixed: row.get::<_, i32>(4)? != 0,
+        primary_cell_line_id: row.get(5)?,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+      })
+    },
+  )
+  .optional()
+}
+
+pub fn touch_plate_updated_at(db: &Connection, id: &str, updated_at: &str) -> SqliteResult<()> {
+  db.execute(
+    "UPDATE plates
+     SET updated_at = ?2
+     WHERE id = ?1",
+    rusqlite::params![id, updated_at],
+  )?;
+  Ok(())
+}
+
+pub fn delete_plate(db: &Connection, id: &str) -> SqliteResult<()> {
+  db.execute(
+    "DELETE FROM plate_wells WHERE plate_id = ?1",
+    rusqlite::params![id],
+  )?;
+  db.execute("DELETE FROM plates WHERE id = ?1", rusqlite::params![id])?;
+  Ok(())
+}
+
+pub fn create_plate_well(db: &Connection, well: &PlateWell) -> SqliteResult<()> {
+  db.execute(
+    "INSERT INTO plate_wells (
+      id, plate_id, well_key, cell_line_id, seeding_density, notes, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    rusqlite::params![
+      &well.id,
+      &well.plate_id,
+      &well.well_key,
+      &well.cell_line_id,
+      well.seeding_density,
+      &well.notes,
+      &well.updated_at
+    ],
+  )?;
+  Ok(())
+}
+
+pub fn get_plate_wells(db: &Connection, plate_id: &str) -> SqliteResult<Vec<PlateWell>> {
+  let mut stmt = db.prepare(
+    "SELECT
+      id, plate_id, well_key, cell_line_id, seeding_density, notes, updated_at
+     FROM plate_wells
+     WHERE plate_id = ?1
+     ORDER BY well_key ASC",
+  )?;
+  let rows = stmt.query_map(rusqlite::params![plate_id], |row| {
+    Ok(PlateWell {
+      id: row.get(0)?,
+      plate_id: row.get(1)?,
+      well_key: row.get(2)?,
+      cell_line_id: row.get(3)?,
+      seeding_density: row.get(4)?,
+      notes: row.get(5)?,
+      updated_at: row.get(6)?,
+    })
+  })?;
+
+  let mut result = vec![];
+  for row in rows {
+    result.push(row?);
+  }
+  Ok(result)
+}
+
+pub fn get_all_plate_wells(db: &Connection) -> SqliteResult<Vec<PlateWell>> {
+  let mut stmt = db.prepare(
+    "SELECT
+      id, plate_id, well_key, cell_line_id, seeding_density, notes, updated_at
+     FROM plate_wells
+     ORDER BY plate_id ASC, well_key ASC",
+  )?;
+  let rows = stmt.query_map([], |row| {
+    Ok(PlateWell {
+      id: row.get(0)?,
+      plate_id: row.get(1)?,
+      well_key: row.get(2)?,
+      cell_line_id: row.get(3)?,
+      seeding_density: row.get(4)?,
+      notes: row.get(5)?,
+      updated_at: row.get(6)?,
+    })
+  })?;
+
+  let mut result = vec![];
+  for row in rows {
+    result.push(row?);
+  }
+  Ok(result)
+}
+
+pub fn upsert_plate_well_assignment(
+  db: &Connection,
+  plate_id: &str,
+  well_key: &str,
+  cell_line_id: Option<String>,
+  seeding_density: Option<f64>,
+  notes: Option<String>,
+  updated_at: &str,
+) -> SqliteResult<()> {
+  db.execute(
+    "INSERT INTO plate_wells (
+      id, plate_id, well_key, cell_line_id, seeding_density, notes, updated_at
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    ON CONFLICT(plate_id, well_key)
+    DO UPDATE SET
+      cell_line_id = excluded.cell_line_id,
+      seeding_density = excluded.seeding_density,
+      notes = excluded.notes,
+      updated_at = excluded.updated_at",
+    rusqlite::params![
+      uuid::Uuid::new_v4().to_string(),
+      plate_id,
+      well_key,
+      cell_line_id,
+      seeding_density,
+      notes,
+      updated_at
+    ],
+  )?;
   Ok(())
 }
 
@@ -554,14 +866,17 @@ pub fn delete_cell_line(db: &Connection, id: &str) -> SqliteResult<()> {
 // Measurement operations
 pub fn add_measurement(db: &Connection, measurement: &FlaskMeasurement) -> SqliteResult<()> {
   db.execute(
-    "INSERT INTO flask_measurements (id, flask_id, timestamp, measured_cell_density, volume, notes)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    "INSERT INTO flask_measurements (
+      id, flask_id, timestamp, measured_cell_density, volume, operator_initials, notes
+    )
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     rusqlite::params![
       &measurement.id,
       &measurement.flask_id,
       &measurement.timestamp,
       measurement.measured_cell_density,
       measurement.volume,
+      &measurement.operator_initials,
       &measurement.notes
     ],
   )?;
@@ -570,7 +885,7 @@ pub fn add_measurement(db: &Connection, measurement: &FlaskMeasurement) -> Sqlit
 
 pub fn get_measurements(db: &Connection, flask_id: &str) -> SqliteResult<Vec<FlaskMeasurement>> {
   let mut stmt = db.prepare(
-    "SELECT id, flask_id, timestamp, measured_cell_density, volume, notes
+    "SELECT id, flask_id, timestamp, measured_cell_density, volume, operator_initials, notes
      FROM flask_measurements
      WHERE flask_id = ?1
      ORDER BY timestamp ASC",
@@ -582,7 +897,8 @@ pub fn get_measurements(db: &Connection, flask_id: &str) -> SqliteResult<Vec<Fla
       timestamp: row.get(2)?,
       measured_cell_density: row.get(3)?,
       volume: row.get(4)?,
-      notes: row.get(5)?,
+      operator_initials: row.get(5)?,
+      notes: row.get(6)?,
     })
   })?;
 
@@ -595,7 +911,7 @@ pub fn get_measurements(db: &Connection, flask_id: &str) -> SqliteResult<Vec<Fla
 
 pub fn get_all_measurements(db: &Connection) -> SqliteResult<Vec<FlaskMeasurement>> {
   let mut stmt = db.prepare(
-    "SELECT id, flask_id, timestamp, measured_cell_density, volume, notes
+    "SELECT id, flask_id, timestamp, measured_cell_density, volume, operator_initials, notes
      FROM flask_measurements
      ORDER BY timestamp ASC",
   )?;
@@ -606,7 +922,8 @@ pub fn get_all_measurements(db: &Connection) -> SqliteResult<Vec<FlaskMeasuremen
       timestamp: row.get(2)?,
       measured_cell_density: row.get(3)?,
       volume: row.get(4)?,
-      notes: row.get(5)?,
+      operator_initials: row.get(5)?,
+      notes: row.get(6)?,
     })
   })?;
 
@@ -622,7 +939,7 @@ pub fn get_measurement_by_id(
   id: &str,
 ) -> SqliteResult<Option<FlaskMeasurement>> {
   db.query_row(
-    "SELECT id, flask_id, timestamp, measured_cell_density, volume, notes
+    "SELECT id, flask_id, timestamp, measured_cell_density, volume, operator_initials, notes
      FROM flask_measurements
      WHERE id = ?1",
     rusqlite::params![id],
@@ -633,7 +950,8 @@ pub fn get_measurement_by_id(
         timestamp: row.get(2)?,
         measured_cell_density: row.get(3)?,
         volume: row.get(4)?,
-        notes: row.get(5)?,
+        operator_initials: row.get(5)?,
+        notes: row.get(6)?,
       })
     },
   )
@@ -645,15 +963,17 @@ pub fn update_measurement(
   id: &str,
   measured_cell_density: f64,
   volume: f64,
+  operator_initials: Option<String>,
   notes: Option<String>,
 ) -> SqliteResult<()> {
   db.execute(
     "UPDATE flask_measurements
      SET measured_cell_density = ?2,
          volume = ?3,
-         notes = ?4
+         operator_initials = ?4,
+         notes = ?5
      WHERE id = ?1",
-    rusqlite::params![id, measured_cell_density, volume, notes],
+    rusqlite::params![id, measured_cell_density, volume, operator_initials, notes],
   )?;
   Ok(())
 }
@@ -687,9 +1007,9 @@ pub fn create_passage(db: &Connection, passage: &FlaskPassageHistory) -> SqliteR
   db.execute(
     "INSERT INTO flask_passage_history (
       id, flask_id, passage_number, timestamp,
-      dilution_factor, cell_density_at_passage, volume
+      dilution_factor, cell_density_at_passage, volume, operator_initials
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     rusqlite::params![
       &passage.id,
       &passage.flask_id,
@@ -697,7 +1017,8 @@ pub fn create_passage(db: &Connection, passage: &FlaskPassageHistory) -> SqliteR
       &passage.timestamp,
       passage.dilution_factor,
       passage.cell_density_at_passage,
-      passage.volume
+      passage.volume,
+      &passage.operator_initials
     ],
   )?;
   Ok(())
@@ -708,7 +1029,7 @@ pub fn get_passage_history(
   flask_id: &str,
 ) -> SqliteResult<Vec<FlaskPassageHistory>> {
   let mut stmt = db.prepare(
-    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume
+    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume, operator_initials
      FROM flask_passage_history
      WHERE flask_id = ?1
      ORDER BY timestamp ASC",
@@ -722,6 +1043,7 @@ pub fn get_passage_history(
       dilution_factor: row.get(4)?,
       cell_density_at_passage: row.get(5)?,
       volume: row.get(6)?,
+      operator_initials: row.get(7)?,
     })
   })?;
 
@@ -734,7 +1056,7 @@ pub fn get_passage_history(
 
 pub fn get_all_passages(db: &Connection) -> SqliteResult<Vec<FlaskPassageHistory>> {
   let mut stmt = db.prepare(
-    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume
+    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume, operator_initials
      FROM flask_passage_history
      ORDER BY timestamp ASC",
   )?;
@@ -747,6 +1069,7 @@ pub fn get_all_passages(db: &Connection) -> SqliteResult<Vec<FlaskPassageHistory
       dilution_factor: row.get(4)?,
       cell_density_at_passage: row.get(5)?,
       volume: row.get(6)?,
+      operator_initials: row.get(7)?,
     })
   })?;
 
@@ -762,7 +1085,7 @@ pub fn get_passage_by_id(
   id: &str,
 ) -> SqliteResult<Option<FlaskPassageHistory>> {
   db.query_row(
-    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume
+    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume, operator_initials
      FROM flask_passage_history
      WHERE id = ?1",
     rusqlite::params![id],
@@ -775,6 +1098,7 @@ pub fn get_passage_by_id(
         dilution_factor: row.get(4)?,
         cell_density_at_passage: row.get(5)?,
         volume: row.get(6)?,
+        operator_initials: row.get(7)?,
       })
     },
   )
@@ -787,14 +1111,16 @@ pub fn update_passage(
   dilution_factor: f64,
   cell_density_at_passage: f64,
   volume: f64,
+  operator_initials: Option<String>,
 ) -> SqliteResult<()> {
   db.execute(
     "UPDATE flask_passage_history
      SET dilution_factor = ?2,
          cell_density_at_passage = ?3,
-         volume = ?4
+         volume = ?4,
+         operator_initials = ?5
      WHERE id = ?1",
-    rusqlite::params![id, dilution_factor, cell_density_at_passage, volume],
+    rusqlite::params![id, dilution_factor, cell_density_at_passage, volume, operator_initials],
   )?;
   Ok(())
 }
@@ -804,7 +1130,7 @@ pub fn get_latest_passage_for_flask(
   flask_id: &str,
 ) -> SqliteResult<Option<FlaskPassageHistory>> {
   db.query_row(
-    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume
+    "SELECT id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume, operator_initials
      FROM flask_passage_history
      WHERE flask_id = ?1
      ORDER BY timestamp DESC
@@ -819,6 +1145,7 @@ pub fn get_latest_passage_for_flask(
         dilution_factor: row.get(4)?,
         cell_density_at_passage: row.get(5)?,
         volume: row.get(6)?,
+        operator_initials: row.get(7)?,
       })
     },
   )
@@ -836,4 +1163,62 @@ pub fn get_latest_passage_density(db: &Connection, flask_id: &str) -> SqliteResu
     |row| row.get(0),
   )
   .optional()
+}
+
+// Audit operations
+pub fn add_audit_event(db: &Connection, event: &AuditEvent) -> SqliteResult<()> {
+  db.execute(
+    "INSERT INTO audit_events (
+      id, timestamp, action, entity_type, entity_id, operator_initials, details
+    )
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    rusqlite::params![
+      &event.id,
+      &event.timestamp,
+      &event.action,
+      &event.entity_type,
+      &event.entity_id,
+      &event.operator_initials,
+      &event.details
+    ],
+  )?;
+  Ok(())
+}
+
+pub fn get_audit_events(db: &Connection) -> SqliteResult<Vec<AuditEvent>> {
+  let mut stmt = db.prepare(
+    "SELECT id, timestamp, action, entity_type, entity_id, operator_initials, details
+     FROM audit_events
+     ORDER BY timestamp ASC",
+  )?;
+
+  let rows = stmt.query_map([], |row| {
+    Ok(AuditEvent {
+      id: row.get(0)?,
+      timestamp: row.get(1)?,
+      action: row.get(2)?,
+      entity_type: row.get(3)?,
+      entity_id: row.get(4)?,
+      operator_initials: row.get(5)?,
+      details: row.get(6)?,
+    })
+  })?;
+
+  let mut result = vec![];
+  for row in rows {
+    result.push(row?);
+  }
+  Ok(result)
+}
+
+pub fn clear_all_data(db: &Connection) -> SqliteResult<()> {
+  db.execute("DELETE FROM audit_events", [])?;
+  db.execute("DELETE FROM plate_wells", [])?;
+  db.execute("DELETE FROM plates", [])?;
+  db.execute("DELETE FROM flask_measurements", [])?;
+  db.execute("DELETE FROM flask_passage_history", [])?;
+  db.execute("DELETE FROM flasks", [])?;
+  db.execute("DELETE FROM incubators", [])?;
+  db.execute("DELETE FROM cell_lines", [])?;
+  Ok(())
 }

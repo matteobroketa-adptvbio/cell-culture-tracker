@@ -47,6 +47,14 @@ fn main() {
       commands::get_flasks,
       commands::delete_flask,
       commands::update_flask_name,
+      commands::update_flask_medium,
+
+      // Plate commands
+      commands::create_plate,
+      commands::get_plates,
+      commands::delete_plate,
+      commands::get_plate_wells,
+      commands::set_plate_wells,
       
       // Cell line commands
       commands::create_cell_line,
@@ -66,6 +74,11 @@ fn main() {
       commands::edit_passage,
       commands::batch_passage_flasks,
       
+      // Audit/backup commands
+      commands::get_audit_events,
+      commands::export_backup,
+      commands::import_backup,
+
       // Export commands
       commands::export_to_csv,
     ])

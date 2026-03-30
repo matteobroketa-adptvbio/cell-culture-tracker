@@ -22,6 +22,7 @@ export interface FlaskMeasurement {
   timestamp: string;
   measuredCellDensity: number; // cells/mL (actual measurement)
   volume: number; // mL
+  operatorInitials?: string;
   notes?: string;
 }
 
@@ -31,6 +32,7 @@ export interface Flask {
   cellLineId: string;
   flaskName?: string;
   flaskType: "T25" | "T75" | "T150";
+  medium?: string;
   passageNumber: number;
   volume: number; // mL
   initialCellDensity: number; // cells/mL when created
@@ -47,6 +49,64 @@ export interface FlaskPassageHistory {
   dilutionFactor: number; // e.g., 3 for 1:3
   cellDensityAtPassage: number; // cells/mL after dilution
   volume: number; // mL
+  operatorInitials?: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  operatorInitials?: string;
+  details?: string;
+}
+
+export interface BackupPayload {
+  version: string;
+  exportedAt: string;
+  incubators: Incubator[];
+  cellLines: CellLine[];
+  flasks: Flask[];
+  plates: Plate[];
+  measurements: FlaskMeasurement[];
+  passages: FlaskPassageHistory[];
+  plateWells: PlateWell[];
+  auditEvents: AuditEvent[];
+}
+
+export interface InterventionReminder {
+  id: string;
+  incubatorId: string;
+  flaskId?: string;
+  title: string;
+  dueAt: string;
+  notes?: string;
+  isDone: boolean;
+  notifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Plate {
+  id: string;
+  incubatorId: string;
+  name: string;
+  format: 6 | 12 | 24 | 36 | 48 | 96;
+  isMixed: boolean;
+  primaryCellLineId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlateWell {
+  id: string;
+  plateId: string;
+  wellKey: string;
+  cellLineId?: string;
+  seedingDensity?: number;
+  notes?: string;
+  updatedAt: string;
 }
 
 export interface GrowthData {

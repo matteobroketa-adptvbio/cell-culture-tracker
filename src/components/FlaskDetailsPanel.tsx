@@ -10,6 +10,7 @@ import {
   getMeasurements,
   getPassageHistory,
   passageFlask,
+  updateFlaskMedium,
   updateFlaskName,
 } from "../lib/api";
 import {
@@ -28,6 +29,7 @@ import GrowthChart from "./GrowthChart";
 interface FlaskDetailsPanelProps {
   flask: Flask;
   cellLine: CellLine | null;
+  operatorInitials?: string;
   onFlaskUpdated?: () => void;
   onFlaskDeleted?: () => void;
 }
@@ -35,6 +37,7 @@ interface FlaskDetailsPanelProps {
 export default function FlaskDetailsPanel({
   flask,
   cellLine,
+  operatorInitials,
   onFlaskUpdated,
   onFlaskDeleted,
 }: FlaskDetailsPanelProps) {
@@ -43,12 +46,15 @@ export default function FlaskDetailsPanel({
   const [showPassageDialog, setShowPassageDialog] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showChart, setShowChart] = useState(false);
+  const [showExpandedChart, setShowExpandedChart] = useState(false);
   const [measurements, setMeasurements] = useState<FlaskMeasurement[]>([]);
   const [passages, setPassages] = useState<FlaskPassageHistory[]>([]);
   const [activeMeasurement, setActiveMeasurement] = useState<FlaskMeasurement | null>(null);
   const [activePassage, setActivePassage] = useState<FlaskPassageHistory | null>(null);
   const [flaskNameInput, setFlaskNameInput] = useState(flask.flaskName || "");
+  const [flaskMediumInput, setFlaskMediumInput] = useState(flask.medium || "");
   const [isSavingFlaskName, setIsSavingFlaskName] = useState(false);
+  const [isSavingFlaskMedium, setIsSavingFlaskMedium] = useState(false);
 
   // Measurement form state
   const [measuredDensityDisplay, setMeasuredDensityDisplay] = useState("");
@@ -92,7 +98,8 @@ export default function FlaskDetailsPanel({
     setMeasurementVolume(flask.volume.toString());
     setPassageVolume(flask.volume.toString());
     setFlaskNameInput(flask.flaskName || "");
-  }, [flask.id, flask.volume, flask.flaskName]);
+    setFlaskMediumInput(flask.medium || "");
+  }, [flask.id, flask.volume, flask.flaskName, flask.medium]);
 
   const {
     currentDensity,
@@ -164,6 +171,68 @@ export default function FlaskDetailsPanel({
     );
   }, [cellLine, flask.createdAt, flask.initialCellDensity, sortedMeasurements]);
 
+  const qualityWarnings = useMemo(() => {
+    const warnings: { id: string; severity: "warning" | "critical"; message: string }[] = [];
+    const now = Date.now();
+
+    const latestMeasurement = sortedMeasurements[sortedMeasurements.length - 1];
+    if (latestMeasurement) {
+      const measurementAgeHours =
+        (now - new Date(latestMeasurement.timestamp).getTime()) / (1000 * 60 * 60);
+      if (measurementAgeHours > 72) {
+        warnings.push({
+          id: "stale-measurement",
+          severity: "warning",
+          message: `No measurement recorded for ${Math.round(measurementAgeHours)} hours.`,
+        });
+      }
+    } else {
+      warnings.push({
+        id: "no-measurements",
+        severity: "warning",
+        message: "No measurements recorded yet for this flask.",
+      });
+    }
+
+    if (sortedMeasurements.length >= 2) {
+      const previous = sortedMeasurements[sortedMeasurements.length - 2];
+      const latest = sortedMeasurements[sortedMeasurements.length - 1];
+      if (previous.measuredCellDensity > 0) {
+        const ratio = latest.measuredCellDensity / previous.measuredCellDensity;
+        if (ratio > 3 || ratio < 0.33) {
+          warnings.push({
+            id: "density-jump",
+            severity: "critical",
+            message: "Latest measurement differs sharply from previous reading. Verify entry.",
+          });
+        }
+      }
+    }
+
+    if (cellLine && currentDensity > cellLine.maxDensity * 1.15) {
+      warnings.push({
+        id: "over-max-density",
+        severity: "critical",
+        message: "Current density exceeds 115% of configured max density.",
+      });
+    }
+
+    const recentOperators = [
+      ...sortedMeasurements.slice(-3).map((entry) => entry.operatorInitials),
+      ...sortedPassages.slice(-2).map((entry) => entry.operatorInitials),
+    ];
+    const missingOperatorCount = recentOperators.filter((value) => !value).length;
+    if (missingOperatorCount >= 2) {
+      warnings.push({
+        id: "missing-operator",
+        severity: "warning",
+        message: "Recent records are missing operator initials.",
+      });
+    }
+
+    return warnings;
+  }, [cellLine, currentDensity, sortedMeasurements, sortedPassages]);
+
   const openMeasurementDialog = (measurement?: FlaskMeasurement) => {
     if (measurement) {
       setActiveMeasurement(measurement);
@@ -212,6 +281,7 @@ export default function FlaskDetailsPanel({
           activeMeasurement.id,
           measuredDensity,
           parsedVolume,
+          operatorInitials,
           measurementNotes.trim() || undefined,
         );
       } else {
@@ -219,6 +289,7 @@ export default function FlaskDetailsPanel({
           flask.id,
           measuredDensity,
           parsedVolume,
+          operatorInitials,
           measurementNotes.trim() || undefined,
         );
       }
@@ -262,9 +333,9 @@ export default function FlaskDetailsPanel({
     try {
       setIsSubmittingPassage(true);
       if (activePassage) {
-        await editPassage(activePassage.id, dilutionFactor, parsedVolume);
+        await editPassage(activePassage.id, dilutionFactor, parsedVolume, operatorInitials);
       } else {
-        await passageFlask(flask.id, dilutionFactor, parsedVolume);
+        await passageFlask(flask.id, dilutionFactor, parsedVolume, operatorInitials);
       }
       setShowPassageDialog(false);
       await loadHistory();
@@ -305,6 +376,19 @@ export default function FlaskDetailsPanel({
     }
   };
 
+  const handleSaveFlaskMedium = async () => {
+    try {
+      setIsSavingFlaskMedium(true);
+      await updateFlaskMedium(flask.id, flaskMediumInput.trim() || undefined);
+      onFlaskUpdated?.();
+    } catch (error) {
+      console.error("Failed to update flask medium:", error);
+      alert("Failed to update flask medium");
+    } finally {
+      setIsSavingFlaskMedium(false);
+    }
+  };
+
   return (
     <>
       <div className="w-80 bg-white border-l overflow-y-auto shadow-lg">
@@ -323,6 +407,23 @@ export default function FlaskDetailsPanel({
           {!cellLine && (
             <div className="p-3 mb-4 rounded border border-red-300 bg-red-50 text-sm text-red-700">
               Cell line record is missing for this flask.
+            </div>
+          )}
+
+          {qualityWarnings.length > 0 && (
+            <div className="space-y-2 mb-4">
+              {qualityWarnings.map((warning) => (
+                <div
+                  key={warning.id}
+                  className={`p-2 rounded border text-xs ${
+                    warning.severity === "critical"
+                      ? "bg-red-50 border-red-200 text-red-700"
+                      : "bg-yellow-50 border-yellow-200 text-yellow-800"
+                  }`}
+                >
+                  {warning.message}
+                </div>
+              ))}
             </div>
           )}
 
@@ -390,6 +491,27 @@ export default function FlaskDetailsPanel({
             <div>
               <label className="block text-sm font-medium text-gray-600 mb-1">Flask Type</label>
               <div>{flask.flaskType}</div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Medium</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={flaskMediumInput}
+                  onChange={(e) => setFlaskMediumInput(e.target.value)}
+                  className="flex-1 px-3 py-2 border rounded"
+                  placeholder="e.g., RPMI + 10% FBS"
+                  maxLength={80}
+                />
+                <button
+                  onClick={handleSaveFlaskMedium}
+                  disabled={isSavingFlaskMedium}
+                  className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {isSavingFlaskMedium ? "Saving..." : "Save"}
+                </button>
+              </div>
             </div>
 
             <div>
@@ -461,13 +583,21 @@ export default function FlaskDetailsPanel({
                 <h3 className="font-semibold mb-3">Growth Trajectory</h3>
                 {cellLine ? (
                   <>
-                    <GrowthChart
-                      growthData={growthData}
-                      measurements={sortedMeasurements}
-                      maxDensity={cellLine.maxDensity}
-                      yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
-                      redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowExpandedChart(true)}
+                      className="w-full text-left border border-transparent rounded hover:border-blue-300 transition-colors"
+                      title="Click to open larger chart"
+                    >
+                      <GrowthChart
+                        growthData={growthData}
+                        measurements={sortedMeasurements}
+                        maxDensity={cellLine.maxDensity}
+                        yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
+                        redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
+                      />
+                    </button>
+                    <p className="mt-1 text-[11px] text-gray-500">Click chart to expand</p>
                     <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-gray-50 p-2 rounded">
                       <div className="flex justify-between">
                         <span>Time Elapsed:</span>
@@ -512,6 +642,9 @@ export default function FlaskDetailsPanel({
                           {measurement.notes && (
                             <div className="text-gray-600 italic">{measurement.notes}</div>
                           )}
+                          {measurement.operatorInitials && (
+                            <div className="text-gray-500">Operator: {measurement.operatorInitials}</div>
+                          )}
                           <div className="mt-2 flex gap-2">
                             <button
                               onClick={() => openMeasurementDialog(measurement)}
@@ -545,6 +678,9 @@ export default function FlaskDetailsPanel({
                             Density: {formatScientific(passage.cellDensityAtPassage)} cells/mL
                           </div>
                           <div>Volume: {passage.volume} mL</div>
+                          {passage.operatorInitials && (
+                            <div className="text-gray-500">Operator: {passage.operatorInitials}</div>
+                          )}
                           <div className="text-gray-500">
                             {new Date(passage.timestamp).toLocaleString()}
                           </div>
@@ -615,6 +751,9 @@ export default function FlaskDetailsPanel({
                   rows={3}
                 />
               </div>
+              {operatorInitials && (
+                <div className="text-xs text-gray-500">Operator: {operatorInitials}</div>
+              )}
 
               <div className="flex gap-2 justify-end">
                 <button
@@ -669,6 +808,9 @@ export default function FlaskDetailsPanel({
                   className="w-full px-3 py-2 border rounded"
                 />
               </div>
+              {operatorInitials && (
+                <div className="text-xs text-gray-500">Operator: {operatorInitials}</div>
+              )}
 
               <div className="flex gap-2 justify-end">
                 <button
@@ -685,6 +827,32 @@ export default function FlaskDetailsPanel({
                   {isSubmittingPassage ? "Saving..." : activePassage ? "Save" : "Passage"}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showExpandedChart && cellLine && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+          <div className="bg-white rounded-lg border w-full max-w-5xl max-h-[94vh] overflow-hidden">
+            <div className="px-4 py-3 border-b flex items-center justify-between">
+              <h3 className="text-base font-semibold">Growth Trajectory (Expanded)</h3>
+              <button
+                onClick={() => setShowExpandedChart(false)}
+                className="px-3 py-1 border rounded hover:bg-gray-50"
+              >
+                Close
+              </button>
+            </div>
+            <div className="p-4">
+              <GrowthChart
+                growthData={growthData}
+                measurements={sortedMeasurements}
+                maxDensity={cellLine.maxDensity}
+                yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
+                redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
+                heightClassName="h-[70vh]"
+              />
             </div>
           </div>
         </div>

@@ -2,8 +2,8 @@ use crate::{db, models::*, AppState};
 use chrono::Utc;
 use csv::Writer;
 use rusqlite::Connection;
-use serde::Serialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use tauri::State;
 
@@ -30,6 +30,40 @@ fn normalize_optional_text(value: Option<String>) -> Option<String> {
       Some(trimmed.to_string())
     }
   })
+}
+
+fn normalize_operator_initials(value: Option<String>) -> Result<Option<String>, String> {
+  let normalized = normalize_optional_text(value).map(|raw| raw.to_ascii_uppercase());
+  if let Some(initials) = &normalized {
+    if initials.len() > 12 {
+      return Err("Operator initials must be 12 characters or fewer".to_string());
+    }
+    if !initials
+      .chars()
+      .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+      return Err("Operator initials can only contain letters, numbers, '-' or '_'".to_string());
+    }
+  }
+  Ok(normalized)
+}
+
+fn log_audit_event(
+  conn: &Connection,
+  action: &str,
+  entity_type: &str,
+  entity_id: &str,
+  operator_initials: Option<String>,
+  details: Option<String>,
+) -> Result<(), String> {
+  let event = AuditEvent::new(
+    action.to_string(),
+    entity_type.to_string(),
+    entity_id.to_string(),
+    operator_initials,
+    normalize_optional_text(details),
+  );
+  db::add_audit_event(conn, &event).map_err(|e| e.to_string())
 }
 
 fn validate_positive(field: &str, value: f64) -> Result<(), String> {
@@ -76,6 +110,58 @@ fn validate_flask_name(flask_name: Option<&str>) -> Result<(), String> {
   Ok(())
 }
 
+fn validate_medium_name(medium: Option<&str>) -> Result<(), String> {
+  if let Some(name) = medium {
+    if name.len() > 80 {
+      return Err("Medium must be 80 characters or fewer".to_string());
+    }
+  }
+  Ok(())
+}
+
+fn validate_plate_name(name: &str) -> Result<(), String> {
+  let trimmed = name.trim();
+  if trimmed.is_empty() {
+    return Err("Plate name is required".to_string());
+  }
+  if trimmed.len() > 80 {
+    return Err("Plate name must be 80 characters or fewer".to_string());
+  }
+  Ok(())
+}
+
+fn validate_plate_format(format: i32) -> Result<(), String> {
+  match format {
+    6 | 12 | 24 | 36 | 48 | 96 => Ok(()),
+    _ => Err("Plate format must be one of: 6, 12, 24, 36, 48, 96".to_string()),
+  }
+}
+
+fn plate_dimensions(format: i32) -> Result<(usize, usize), String> {
+  validate_plate_format(format)?;
+  match format {
+    6 => Ok((2, 3)),
+    12 => Ok((3, 4)),
+    24 => Ok((4, 6)),
+    36 => Ok((6, 6)),
+    48 => Ok((6, 8)),
+    96 => Ok((8, 12)),
+    _ => Err("Unsupported plate format".to_string()),
+  }
+}
+
+fn build_plate_well_keys(format: i32) -> Result<Vec<String>, String> {
+  let (rows, cols) = plate_dimensions(format)?;
+  let mut keys = Vec::with_capacity(rows * cols);
+  for row in 0..rows {
+    let row_char = ((b'A' + row as u8) as char).to_string();
+    for col in 1..=cols {
+      keys.push(format!("{row_char}{col}"));
+    }
+  }
+  Ok(keys)
+}
+
 fn validate_cell_line_thresholds(
   yellow_alert_threshold: f64,
   red_alert_threshold: f64,
@@ -103,6 +189,7 @@ fn passage_flask_with_connection(
   flask_id: &str,
   dilution_factor: f64,
   volume: f64,
+  operator_initials: Option<String>,
 ) -> Result<FlaskPassageHistory, String> {
   validate_positive("Dilution factor", dilution_factor)?;
   validate_positive("Volume", volume)?;
@@ -122,6 +209,7 @@ fn passage_flask_with_connection(
     dilution_factor,
     new_density,
     volume,
+    operator_initials.clone(),
   );
 
   db::create_passage(conn, &passage).map_err(|e| e.to_string())?;
@@ -137,6 +225,21 @@ fn passage_flask_with_connection(
     &updated_at,
   )
   .map_err(|e| e.to_string())?;
+  log_audit_event(
+    conn,
+    "create",
+    "passage",
+    &passage.id,
+    operator_initials,
+    Some(format!(
+      "flaskId={} passage={} dilutionFactor={} densityAtPassage={} volume={}",
+      passage.flask_id,
+      passage.passage_number,
+      passage.dilution_factor,
+      passage.cell_density_at_passage,
+      passage.volume
+    )),
+  )?;
 
   Ok(passage)
 }
@@ -148,6 +251,8 @@ struct ExportRow {
   id: String,
   name: Option<String>,
   flask_type: Option<String>,
+  plate_format: Option<i32>,
+  well_key: Option<String>,
   incubator_id: Option<String>,
   incubator_name: Option<String>,
   cell_line_id: Option<String>,
@@ -160,9 +265,25 @@ struct ExportRow {
   cell_density_at_passage: Option<f64>,
   volume: Option<f64>,
   temperature: Option<f64>,
+  operator_initials: Option<String>,
   notes: Option<String>,
   created_at: Option<String>,
   updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPayload {
+  pub version: String,
+  pub exported_at: String,
+  pub incubators: Vec<Incubator>,
+  pub cell_lines: Vec<CellLine>,
+  pub flasks: Vec<Flask>,
+  pub plates: Vec<Plate>,
+  pub measurements: Vec<FlaskMeasurement>,
+  pub passages: Vec<FlaskPassageHistory>,
+  pub plate_wells: Vec<PlateWell>,
+  pub audit_events: Vec<AuditEvent>,
 }
 
 #[tauri::command]
@@ -182,6 +303,19 @@ pub fn create_incubator(
   let incubator = Incubator::new(name.trim().to_string(), temperature, normalize_optional_text(description));
   let conn = get_connection(&state)?;
   db::create_incubator(&conn, &incubator).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "create",
+    "incubator",
+    &incubator.id,
+    None,
+    Some(format!(
+      "name={} temperature={} descriptionPresent={}",
+      incubator.name,
+      incubator.temperature,
+      incubator.description.is_some()
+    )),
+  )?;
   Ok(incubator)
 }
 
@@ -197,7 +331,20 @@ pub fn delete_incubator(state: State<'_, AppState>, id: String) -> Result<(), St
     return Err("Incubator id is required".to_string());
   }
   let conn = get_connection(&state)?;
+  let incubator = db::get_incubator_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Incubator not found".to_string())?;
   db::delete_incubator(&conn, &id).map_err(|e| e.to_string())
+    ?;
+  log_audit_event(
+    &conn,
+    "delete",
+    "incubator",
+    &id,
+    None,
+    Some(format!("name={}", incubator.name)),
+  )?;
+  Ok(())
 }
 
 #[tauri::command]
@@ -222,9 +369,23 @@ pub fn update_incubator(
   db::update_incubator(&conn, &id, name.trim(), temperature, normalize_optional_text(description))
     .map_err(|e| e.to_string())?;
 
-  db::get_incubator_by_id(&conn, &id)
+  let updated = db::get_incubator_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
-    .ok_or_else(|| "Incubator not found after update".to_string())
+    .ok_or_else(|| "Incubator not found after update".to_string())?;
+  log_audit_event(
+    &conn,
+    "update",
+    "incubator",
+    &id,
+    None,
+    Some(format!(
+      "name={} temperature={} descriptionPresent={}",
+      updated.name,
+      updated.temperature,
+      updated.description.is_some()
+    )),
+  )?;
+  Ok(updated)
 }
 
 #[tauri::command]
@@ -234,6 +395,7 @@ pub fn create_flask(
   cell_line_id: String,
   flask_name: Option<String>,
   flask_type: String,
+  medium: Option<String>,
   volume: f64,
   passage_number: i32,
   initial_cell_density: f64,
@@ -247,7 +409,9 @@ pub fn create_flask(
   validate_non_negative("Initial cell density", initial_cell_density)?;
   validate_non_negative("Initial cell count", initial_cell_count)?;
   let normalized_flask_name = normalize_optional_text(flask_name);
+  let normalized_medium = normalize_optional_text(medium);
   validate_flask_name(normalized_flask_name.as_deref())?;
+  validate_medium_name(normalized_medium.as_deref())?;
   validate_flask_type(flask_type.trim())?;
 
   let conn = get_connection(&state)?;
@@ -269,12 +433,32 @@ pub fn create_flask(
     cell_line_id,
     normalized_flask_name,
     flask_type.trim().to_string(),
+    normalized_medium,
     passage_number,
     volume,
     initial_cell_density,
     initial_cell_count,
   );
   db::create_flask(&conn, &flask).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "create",
+    "flask",
+    &flask.id,
+    None,
+    Some(format!(
+      "incubatorId={} cellLineId={} flaskType={} medium={} passage={} volume={} initialDensity={} initialCount={} hasName={}",
+      flask.incubator_id,
+      flask.cell_line_id,
+      flask.flask_type,
+      flask.medium.clone().unwrap_or_default(),
+      flask.passage_number,
+      flask.volume,
+      flask.initial_cell_density,
+      flask.initial_cell_count,
+      flask.flask_name.is_some()
+    )),
+  )?;
   Ok(flask)
 }
 
@@ -296,7 +480,22 @@ pub fn delete_flask(state: State<'_, AppState>, id: String) -> Result<(), String
     return Err("Flask id is required".to_string());
   }
   let conn = get_connection(&state)?;
-  db::delete_flask(&conn, &id).map_err(|e| e.to_string())
+  let existing = db::get_flask_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Flask not found".to_string())?;
+  db::delete_flask(&conn, &id).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "delete",
+    "flask",
+    &id,
+    None,
+    Some(format!(
+      "incubatorId={} cellLineId={} flaskType={} passage={}",
+      existing.incubator_id, existing.cell_line_id, existing.flask_type, existing.passage_number
+    )),
+  )?;
+  Ok(())
 }
 
 #[tauri::command]
@@ -315,9 +514,261 @@ pub fn update_flask_name(
   db::update_flask_name(&conn, &id, normalized_name, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
 
-  db::get_flask_by_id(&conn, &id)
+  let updated = db::get_flask_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
-    .ok_or_else(|| "Flask not found after update".to_string())
+    .ok_or_else(|| "Flask not found after update".to_string())?;
+  log_audit_event(
+    &conn,
+    "update",
+    "flask",
+    &id,
+    None,
+    Some(format!("flaskName={}", updated.flask_name.clone().unwrap_or_default())),
+  )?;
+  Ok(updated)
+}
+
+#[tauri::command]
+pub fn update_flask_medium(
+  state: State<'_, AppState>,
+  id: String,
+  medium: Option<String>,
+) -> Result<Flask, String> {
+  if id.trim().is_empty() {
+    return Err("Flask id is required".to_string());
+  }
+  let normalized_medium = normalize_optional_text(medium);
+  validate_medium_name(normalized_medium.as_deref())?;
+
+  let conn = get_connection(&state)?;
+  db::update_flask_medium(&conn, &id, normalized_medium, &Utc::now().to_rfc3339())
+    .map_err(|e| e.to_string())?;
+
+  let updated = db::get_flask_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Flask not found after update".to_string())?;
+  log_audit_event(
+    &conn,
+    "update",
+    "flask",
+    &id,
+    None,
+    Some(format!("medium={}", updated.medium.clone().unwrap_or_default())),
+  )?;
+  Ok(updated)
+}
+
+#[tauri::command]
+pub fn create_plate(
+  state: State<'_, AppState>,
+  incubator_id: String,
+  name: String,
+  format: i32,
+  is_mixed: bool,
+  primary_cell_line_id: Option<String>,
+) -> Result<Plate, String> {
+  if incubator_id.trim().is_empty() {
+    return Err("Incubator id is required".to_string());
+  }
+  validate_plate_name(&name)?;
+  validate_plate_format(format)?;
+
+  let normalized_primary_cell_line = if is_mixed {
+    None
+  } else {
+    normalize_optional_text(primary_cell_line_id)
+  };
+  if !is_mixed && normalized_primary_cell_line.is_none() {
+    return Err("Primary cell line is required when plate is not mixed".to_string());
+  }
+
+  let mut conn = get_connection(&state)?;
+  if db::get_incubator_by_id(&conn, &incubator_id)
+    .map_err(|e| e.to_string())?
+    .is_none()
+  {
+    return Err("Incubator not found".to_string());
+  }
+  if let Some(cell_line_id) = &normalized_primary_cell_line {
+    if db::get_cell_line_by_id(&conn, cell_line_id)
+      .map_err(|e| e.to_string())?
+      .is_none()
+    {
+      return Err("Primary cell line not found".to_string());
+    }
+  }
+
+  let plate = Plate::new(
+    incubator_id,
+    name.trim().to_string(),
+    format,
+    is_mixed,
+    normalized_primary_cell_line.clone(),
+  );
+  let well_keys = build_plate_well_keys(format)?;
+
+  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  db::create_plate(&tx, &plate).map_err(|e| e.to_string())?;
+  for well_key in &well_keys {
+    let well = PlateWell::new(plate.id.clone(), well_key.clone(), None, None, None);
+    db::create_plate_well(&tx, &well).map_err(|e| e.to_string())?;
+  }
+  log_audit_event(
+    &tx,
+    "create",
+    "plate",
+    &plate.id,
+    None,
+    Some(format!(
+      "incubatorId={} name={} format={} mixed={} primaryCellLineId={} wellCount={}",
+      plate.incubator_id,
+      plate.name,
+      plate.format,
+      plate.is_mixed,
+      plate.primary_cell_line_id.clone().unwrap_or_default(),
+      well_keys.len()
+    )),
+  )?;
+  tx.commit().map_err(|e| e.to_string())?;
+  Ok(plate)
+}
+
+#[tauri::command]
+pub fn get_plates(
+  state: State<'_, AppState>,
+  incubator_id: String,
+) -> Result<Vec<Plate>, String> {
+  if incubator_id.trim().is_empty() {
+    return Err("Incubator id is required".to_string());
+  }
+  let conn = get_connection(&state)?;
+  db::get_plates(&conn, &incubator_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_plate(state: State<'_, AppState>, id: String) -> Result<(), String> {
+  if id.trim().is_empty() {
+    return Err("Plate id is required".to_string());
+  }
+  let conn = get_connection(&state)?;
+  let existing = db::get_plate_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Plate not found".to_string())?;
+  db::delete_plate(&conn, &id).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "delete",
+    "plate",
+    &id,
+    None,
+    Some(format!(
+      "incubatorId={} name={} format={} mixed={}",
+      existing.incubator_id, existing.name, existing.format, existing.is_mixed
+    )),
+  )?;
+  Ok(())
+}
+
+#[tauri::command]
+pub fn get_plate_wells(
+  state: State<'_, AppState>,
+  plate_id: String,
+) -> Result<Vec<PlateWell>, String> {
+  if plate_id.trim().is_empty() {
+    return Err("Plate id is required".to_string());
+  }
+  let conn = get_connection(&state)?;
+  db::get_plate_wells(&conn, &plate_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_plate_wells(
+  state: State<'_, AppState>,
+  plate_id: String,
+  well_keys: Vec<String>,
+  cell_line_id: Option<String>,
+  seeding_density: Option<f64>,
+  notes: Option<String>,
+) -> Result<Vec<PlateWell>, String> {
+  if plate_id.trim().is_empty() {
+    return Err("Plate id is required".to_string());
+  }
+  if well_keys.is_empty() {
+    return Err("At least one well key is required".to_string());
+  }
+  if let Some(density) = seeding_density {
+    validate_non_negative("Seeding density", density)?;
+  }
+
+  let normalized_notes = normalize_optional_text(notes);
+  let normalized_cell_line_id = normalize_optional_text(cell_line_id);
+  let mut conn = get_connection(&state)?;
+  let plate = db::get_plate_by_id(&conn, &plate_id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Plate not found".to_string())?;
+
+  if let Some(line_id) = &normalized_cell_line_id {
+    if db::get_cell_line_by_id(&conn, line_id)
+      .map_err(|e| e.to_string())?
+      .is_none()
+    {
+      return Err("Cell line not found".to_string());
+    }
+  }
+
+  let valid_keys: HashSet<String> = build_plate_well_keys(plate.format)?
+    .into_iter()
+    .collect();
+  let deduped_keys: Vec<String> = well_keys
+    .into_iter()
+    .map(|key| key.trim().to_ascii_uppercase())
+    .filter(|key| !key.is_empty())
+    .collect::<HashSet<_>>()
+    .into_iter()
+    .collect();
+  if deduped_keys.is_empty() {
+    return Err("At least one valid well key is required".to_string());
+  }
+  for well_key in &deduped_keys {
+    if !valid_keys.contains(well_key) {
+      return Err(format!("Invalid well key for this plate format: {well_key}"));
+    }
+  }
+
+  let updated_at = Utc::now().to_rfc3339();
+  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  for well_key in &deduped_keys {
+    db::upsert_plate_well_assignment(
+      &tx,
+      &plate_id,
+      well_key,
+      normalized_cell_line_id.clone(),
+      seeding_density,
+      normalized_notes.clone(),
+      &updated_at,
+    )
+    .map_err(|e| e.to_string())?;
+  }
+  db::touch_plate_updated_at(&tx, &plate_id, &updated_at).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &tx,
+    "update",
+    "plate_layout",
+    &plate_id,
+    None,
+    Some(format!(
+      "wellCount={} cellLineId={} seedingDensity={} notesPresent={}",
+      deduped_keys.len(),
+      normalized_cell_line_id.clone().unwrap_or_default(),
+      seeding_density
+        .map(|value| value.to_string())
+        .unwrap_or_default(),
+      normalized_notes.is_some()
+    )),
+  )?;
+  tx.commit().map_err(|e| e.to_string())?;
+
+  db::get_plate_wells(&conn, &plate_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -345,6 +796,21 @@ pub fn create_cell_line(
   );
   let conn = get_connection(&state)?;
   db::create_cell_line(&conn, &cell_line).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "create",
+    "cell_line",
+    &cell_line.id,
+    None,
+    Some(format!(
+      "name={} doublingTime={} maxDensity={} yellow={} red={}",
+      cell_line.name,
+      cell_line.doubling_time,
+      cell_line.max_density,
+      cell_line.yellow_alert_threshold,
+      cell_line.red_alert_threshold
+    )),
+  )?;
   Ok(cell_line)
 }
 
@@ -360,7 +826,19 @@ pub fn delete_cell_line(state: State<'_, AppState>, id: String) -> Result<(), St
     return Err("Cell line id is required".to_string());
   }
   let conn = get_connection(&state)?;
-  db::delete_cell_line(&conn, &id).map_err(|e| e.to_string())
+  let existing = db::get_cell_line_by_id(&conn, &id)
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "Cell line not found".to_string())?;
+  db::delete_cell_line(&conn, &id).map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "delete",
+    "cell_line",
+    &id,
+    None,
+    Some(format!("name={}", existing.name)),
+  )?;
+  Ok(())
 }
 
 #[tauri::command]
@@ -395,9 +873,25 @@ pub fn update_cell_line(
   )
   .map_err(|e| e.to_string())?;
 
-  db::get_cell_line_by_id(&conn, &id)
+  let updated = db::get_cell_line_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
-    .ok_or_else(|| "Cell line not found after update".to_string())
+    .ok_or_else(|| "Cell line not found after update".to_string())?;
+  log_audit_event(
+    &conn,
+    "update",
+    "cell_line",
+    &id,
+    None,
+    Some(format!(
+      "name={} doublingTime={} maxDensity={} yellow={} red={}",
+      updated.name,
+      updated.doubling_time,
+      updated.max_density,
+      updated.yellow_alert_threshold,
+      updated.red_alert_threshold
+    )),
+  )?;
+  Ok(updated)
 }
 
 #[tauri::command]
@@ -406,6 +900,7 @@ pub fn add_measurement(
   flask_id: String,
   measured_cell_density: f64,
   volume: f64,
+  operator_initials: Option<String>,
   notes: Option<String>,
 ) -> Result<FlaskMeasurement, String> {
   if flask_id.trim().is_empty() {
@@ -422,15 +917,31 @@ pub fn add_measurement(
     return Err("Flask not found".to_string());
   }
 
+  let normalized_operator = normalize_operator_initials(operator_initials)?;
   let measurement = FlaskMeasurement::new(
     flask_id,
     measured_cell_density,
     volume,
+    normalized_operator.clone(),
     normalize_optional_text(notes),
   );
   db::add_measurement(&conn, &measurement).map_err(|e| e.to_string())?;
   db::touch_flask_updated_at(&conn, &measurement.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "create",
+    "measurement",
+    &measurement.id,
+    normalized_operator,
+    Some(format!(
+      "flaskId={} density={} volume={} notesPresent={}",
+      measurement.flask_id,
+      measurement.measured_cell_density,
+      measurement.volume,
+      measurement.notes.is_some()
+    )),
+  )?;
   Ok(measurement)
 }
 
@@ -452,6 +963,7 @@ pub fn edit_measurement(
   id: String,
   measured_cell_density: f64,
   volume: f64,
+  operator_initials: Option<String>,
   notes: Option<String>,
 ) -> Result<FlaskMeasurement, String> {
   if id.trim().is_empty() {
@@ -464,6 +976,7 @@ pub fn edit_measurement(
   let existing = db::get_measurement_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Measurement not found".to_string())?;
+  let normalized_operator = normalize_operator_initials(operator_initials)?;
   let normalized_notes = normalize_optional_text(notes);
 
   db::update_measurement(
@@ -471,11 +984,26 @@ pub fn edit_measurement(
     &id,
     measured_cell_density,
     volume,
+    normalized_operator.clone(),
     normalized_notes.clone(),
   )
   .map_err(|e| e.to_string())?;
   db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "update",
+    "measurement",
+    &id,
+    normalized_operator.clone(),
+    Some(format!(
+      "flaskId={} density={} volume={} notesPresent={}",
+      existing.flask_id,
+      measured_cell_density,
+      volume,
+      normalized_notes.is_some()
+    )),
+  )?;
 
   Ok(FlaskMeasurement {
     id: existing.id,
@@ -483,6 +1011,7 @@ pub fn edit_measurement(
     timestamp: existing.timestamp,
     measured_cell_density,
     volume,
+    operator_initials: normalized_operator,
     notes: normalized_notes,
   })
 }
@@ -499,6 +1028,20 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
   db::delete_measurement(&conn, &id).map_err(|e| e.to_string())?;
   db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
+  log_audit_event(
+    &conn,
+    "delete",
+    "measurement",
+    &id,
+    existing.operator_initials.clone(),
+    Some(format!(
+      "flaskId={} density={} volume={} notesPresent={}",
+      existing.flask_id,
+      existing.measured_cell_density,
+      existing.volume,
+      existing.notes.is_some()
+    )),
+  )?;
   Ok(())
 }
 
@@ -508,12 +1051,14 @@ pub fn passage_flask(
   flask_id: String,
   dilution_factor: f64,
   volume: f64,
+  operator_initials: Option<String>,
 ) -> Result<FlaskPassageHistory, String> {
   if flask_id.trim().is_empty() {
     return Err("Flask id is required".to_string());
   }
+  let normalized_operator = normalize_operator_initials(operator_initials)?;
   let conn = get_connection(&state)?;
-  passage_flask_with_connection(&conn, &flask_id, dilution_factor, volume)
+  passage_flask_with_connection(&conn, &flask_id, dilution_factor, volume, normalized_operator)
 }
 
 #[tauri::command]
@@ -534,6 +1079,7 @@ pub fn edit_passage(
   id: String,
   dilution_factor: f64,
   volume: f64,
+  operator_initials: Option<String>,
 ) -> Result<FlaskPassageHistory, String> {
   if id.trim().is_empty() {
     return Err("Passage id is required".to_string());
@@ -541,6 +1087,7 @@ pub fn edit_passage(
   validate_positive("Dilution factor", dilution_factor)?;
   validate_positive("Volume", volume)?;
 
+  let normalized_operator = normalize_operator_initials(operator_initials)?;
   let conn = get_connection(&state)?;
   let existing = db::get_passage_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
@@ -549,7 +1096,15 @@ pub fn edit_passage(
   let source_density = existing.cell_density_at_passage * existing.dilution_factor;
   let new_density = source_density / dilution_factor;
 
-  db::update_passage(&conn, &id, dilution_factor, new_density, volume).map_err(|e| e.to_string())?;
+  db::update_passage(
+    &conn,
+    &id,
+    dilution_factor,
+    new_density,
+    volume,
+    normalized_operator.clone(),
+  )
+  .map_err(|e| e.to_string())?;
 
   // Keep flask snapshot aligned when the latest passage is edited.
   if let Some(latest) = db::get_latest_passage_for_flask(&conn, &existing.flask_id).map_err(|e| e.to_string())? {
@@ -570,6 +1125,17 @@ pub fn edit_passage(
         .map_err(|e| e.to_string())?;
     }
   }
+  log_audit_event(
+    &conn,
+    "update",
+    "passage",
+    &id,
+    normalized_operator.clone(),
+    Some(format!(
+      "flaskId={} passage={} dilutionFactor={} densityAtPassage={} volume={}",
+      existing.flask_id, existing.passage_number, dilution_factor, new_density, volume
+    )),
+  )?;
 
   Ok(FlaskPassageHistory {
     id: existing.id,
@@ -579,6 +1145,7 @@ pub fn edit_passage(
     dilution_factor,
     cell_density_at_passage: new_density,
     volume,
+    operator_initials: normalized_operator,
   })
 }
 
@@ -588,11 +1155,13 @@ pub fn batch_passage_flasks(
   flask_ids: Vec<String>,
   dilution_factor: f64,
   volume: f64,
+  operator_initials: Option<String>,
 ) -> Result<Vec<FlaskPassageHistory>, String> {
   if flask_ids.is_empty() {
     return Err("At least one flask id is required".to_string());
   }
 
+  let normalized_operator = normalize_operator_initials(operator_initials)?;
   let mut conn = get_connection(&state)?;
   let tx = conn.transaction().map_err(|e| e.to_string())?;
   let mut results = Vec::with_capacity(flask_ids.len());
@@ -602,12 +1171,110 @@ pub fn batch_passage_flasks(
     if flask_id.is_empty() {
       return Err("Flask ids cannot be blank".to_string());
     }
-    let passage = passage_flask_with_connection(&tx, flask_id, dilution_factor, volume)?;
+    let passage = passage_flask_with_connection(
+      &tx,
+      flask_id,
+      dilution_factor,
+      volume,
+      normalized_operator.clone(),
+    )?;
     results.push(passage);
   }
 
   tx.commit().map_err(|e| e.to_string())?;
   Ok(results)
+}
+
+fn build_backup_payload(conn: &Connection) -> Result<BackupPayload, String> {
+  Ok(BackupPayload {
+    version: "1".to_string(),
+    exported_at: Utc::now().to_rfc3339(),
+    incubators: db::get_incubators(conn).map_err(|e| e.to_string())?,
+    cell_lines: db::get_cell_lines(conn).map_err(|e| e.to_string())?,
+    flasks: db::get_all_flasks(conn).map_err(|e| e.to_string())?,
+    plates: db::get_all_plates(conn).map_err(|e| e.to_string())?,
+    measurements: db::get_all_measurements(conn).map_err(|e| e.to_string())?,
+    passages: db::get_all_passages(conn).map_err(|e| e.to_string())?,
+    plate_wells: db::get_all_plate_wells(conn).map_err(|e| e.to_string())?,
+    audit_events: db::get_audit_events(conn).map_err(|e| e.to_string())?,
+  })
+}
+
+#[tauri::command]
+pub fn get_audit_events(state: State<'_, AppState>) -> Result<Vec<AuditEvent>, String> {
+  let conn = get_connection(&state)?;
+  db::get_audit_events(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn export_backup(state: State<'_, AppState>) -> Result<BackupPayload, String> {
+  let conn = get_connection(&state)?;
+  build_backup_payload(&conn)
+}
+
+#[tauri::command]
+pub fn import_backup(
+  state: State<'_, AppState>,
+  payload: BackupPayload,
+  replace_existing: Option<bool>,
+) -> Result<(), String> {
+  let should_replace = replace_existing.unwrap_or(true);
+  if !should_replace {
+    return Err("Merge restore is not supported. Use replaceExisting=true.".to_string());
+  }
+
+  let mut conn = get_connection(&state)?;
+  let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+  db::clear_all_data(&tx).map_err(|e| e.to_string())?;
+
+  for incubator in &payload.incubators {
+    db::create_incubator(&tx, incubator).map_err(|e| e.to_string())?;
+  }
+  for cell_line in &payload.cell_lines {
+    db::create_cell_line(&tx, cell_line).map_err(|e| e.to_string())?;
+  }
+  for flask in &payload.flasks {
+    db::create_flask(&tx, flask).map_err(|e| e.to_string())?;
+  }
+  for plate in &payload.plates {
+    db::create_plate(&tx, plate).map_err(|e| e.to_string())?;
+  }
+  for measurement in &payload.measurements {
+    db::add_measurement(&tx, measurement).map_err(|e| e.to_string())?;
+  }
+  for passage in &payload.passages {
+    db::create_passage(&tx, passage).map_err(|e| e.to_string())?;
+  }
+  for well in &payload.plate_wells {
+    db::create_plate_well(&tx, well).map_err(|e| e.to_string())?;
+  }
+  for event in &payload.audit_events {
+    db::add_audit_event(&tx, event).map_err(|e| e.to_string())?;
+  }
+
+  log_audit_event(
+    &tx,
+    "import",
+    "backup",
+    "system",
+    None,
+    Some(format!(
+      "version={} incubators={} cellLines={} flasks={} plates={} measurements={} passages={} plateWells={} auditEvents={}",
+      payload.version,
+      payload.incubators.len(),
+      payload.cell_lines.len(),
+      payload.flasks.len(),
+      payload.plates.len(),
+      payload.measurements.len(),
+      payload.passages.len(),
+      payload.plate_wells.len(),
+      payload.audit_events.len()
+    )),
+  )?;
+
+  tx.commit().map_err(|e| e.to_string())?;
+  Ok(())
 }
 
 #[tauri::command]
@@ -617,8 +1284,10 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
   let incubators = db::get_incubators(&conn).map_err(|e| e.to_string())?;
   let cell_lines = db::get_cell_lines(&conn).map_err(|e| e.to_string())?;
   let flasks = db::get_all_flasks(&conn).map_err(|e| e.to_string())?;
+  let plates = db::get_all_plates(&conn).map_err(|e| e.to_string())?;
   let measurements = db::get_all_measurements(&conn).map_err(|e| e.to_string())?;
   let passages = db::get_all_passages(&conn).map_err(|e| e.to_string())?;
+  let plate_wells = db::get_all_plate_wells(&conn).map_err(|e| e.to_string())?;
 
   let incubator_names: HashMap<String, String> = incubators
     .iter()
@@ -633,6 +1302,11 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
     .cloned()
     .map(|flask| (flask.id.clone(), flask))
     .collect();
+  let plate_lookup: HashMap<String, Plate> = plates
+    .iter()
+    .cloned()
+    .map(|plate| (plate.id.clone(), plate))
+    .collect();
 
   let mut writer = Writer::from_writer(vec![]);
 
@@ -643,6 +1317,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         id: incubator.id,
         name: Some(incubator.name),
         flask_type: None,
+        plate_format: None,
+        well_key: None,
         incubator_id: None,
         incubator_name: None,
         cell_line_id: None,
@@ -655,6 +1331,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         cell_density_at_passage: None,
         volume: None,
         temperature: Some(incubator.temperature),
+        operator_initials: None,
         notes: incubator.description,
         created_at: Some(incubator.created_at),
         updated_at: None,
@@ -669,6 +1346,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         id: cell_line.id,
         name: Some(cell_line.name),
         flask_type: None,
+        plate_format: None,
+        well_key: None,
         incubator_id: None,
         incubator_name: None,
         cell_line_id: None,
@@ -681,6 +1360,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         cell_density_at_passage: None,
         volume: Some(cell_line.max_density),
         temperature: Some(cell_line.doubling_time),
+        operator_initials: None,
         notes: Some(format!(
           "yellowAlertThreshold={} redAlertThreshold={}",
           cell_line.yellow_alert_threshold, cell_line.red_alert_threshold
@@ -698,6 +1378,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         id: flask.id.clone(),
         name: flask.flask_name.clone(),
         flask_type: Some(flask.flask_type.clone()),
+        plate_format: None,
+        well_key: None,
         incubator_id: Some(flask.incubator_id.clone()),
         incubator_name: incubator_names.get(&flask.incubator_id).cloned(),
         cell_line_id: Some(flask.cell_line_id.clone()),
@@ -710,9 +1392,46 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         cell_density_at_passage: None,
         volume: Some(flask.volume),
         temperature: None,
-        notes: Some(format!("initialCellCount={}", flask.initial_cell_count)),
+        operator_initials: None,
+        notes: Some(format!(
+          "initialCellCount={} medium={}",
+          flask.initial_cell_count,
+          flask.medium.clone().unwrap_or_default()
+        )),
         created_at: Some(flask.created_at.clone()),
         updated_at: Some(flask.updated_at.clone()),
+      })
+      .map_err(|e| e.to_string())?;
+  }
+
+  for plate in &plates {
+    writer
+      .serialize(ExportRow {
+        record_type: "plate".to_string(),
+        id: plate.id.clone(),
+        name: Some(plate.name.clone()),
+        flask_type: None,
+        plate_format: Some(plate.format),
+        well_key: None,
+        incubator_id: Some(plate.incubator_id.clone()),
+        incubator_name: incubator_names.get(&plate.incubator_id).cloned(),
+        cell_line_id: plate.primary_cell_line_id.clone(),
+        cell_line_name: plate
+          .primary_cell_line_id
+          .as_ref()
+          .and_then(|id| cell_line_names.get(id).cloned()),
+        flask_id: None,
+        passage_number: None,
+        timestamp: None,
+        measured_cell_density: None,
+        dilution_factor: None,
+        cell_density_at_passage: None,
+        volume: None,
+        temperature: None,
+        operator_initials: None,
+        notes: Some(format!("mixed={}", plate.is_mixed)),
+        created_at: Some(plate.created_at.clone()),
+        updated_at: Some(plate.updated_at.clone()),
       })
       .map_err(|e| e.to_string())?;
   }
@@ -725,6 +1444,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         id: measurement.id,
         name: None,
         flask_type: flask.map(|f| f.flask_type.clone()),
+        plate_format: None,
+        well_key: None,
         incubator_id: flask.map(|f| f.incubator_id.clone()),
         incubator_name: flask.and_then(|f| incubator_names.get(&f.incubator_id).cloned()),
         cell_line_id: flask.map(|f| f.cell_line_id.clone()),
@@ -737,6 +1458,7 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         cell_density_at_passage: None,
         volume: Some(measurement.volume),
         temperature: None,
+        operator_initials: measurement.operator_initials,
         notes: measurement.notes,
         created_at: None,
         updated_at: None,
@@ -752,6 +1474,8 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         id: passage.id,
         name: None,
         flask_type: flask.map(|f| f.flask_type.clone()),
+        plate_format: None,
+        well_key: None,
         incubator_id: flask.map(|f| f.incubator_id.clone()),
         incubator_name: flask.and_then(|f| incubator_names.get(&f.incubator_id).cloned()),
         cell_line_id: flask.map(|f| f.cell_line_id.clone()),
@@ -764,7 +1488,41 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
         cell_density_at_passage: Some(passage.cell_density_at_passage),
         volume: Some(passage.volume),
         temperature: None,
+        operator_initials: passage.operator_initials,
         notes: None,
+        created_at: None,
+        updated_at: None,
+      })
+      .map_err(|e| e.to_string())?;
+  }
+
+  for well in plate_wells {
+    let plate = plate_lookup.get(&well.plate_id);
+    writer
+      .serialize(ExportRow {
+        record_type: "plate_well".to_string(),
+        id: well.id,
+        name: None,
+        flask_type: None,
+        plate_format: plate.map(|entry| entry.format),
+        well_key: Some(well.well_key),
+        incubator_id: plate.map(|entry| entry.incubator_id.clone()),
+        incubator_name: plate.and_then(|entry| incubator_names.get(&entry.incubator_id).cloned()),
+        cell_line_id: well.cell_line_id.clone(),
+        cell_line_name: well
+          .cell_line_id
+          .as_ref()
+          .and_then(|id| cell_line_names.get(id).cloned()),
+        flask_id: None,
+        passage_number: None,
+        timestamp: Some(well.updated_at),
+        measured_cell_density: well.seeding_density,
+        dilution_factor: None,
+        cell_density_at_passage: None,
+        volume: None,
+        temperature: None,
+        operator_initials: None,
+        notes: well.notes,
         created_at: None,
         updated_at: None,
       })
@@ -775,4 +1533,53 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
     .into_inner()
     .map_err(|e| e.into_error().to_string())?;
   String::from_utf8(bytes).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn normalize_optional_text_trims_and_handles_empty() {
+    assert_eq!(normalize_optional_text(Some("  RPMI  ".to_string())), Some("RPMI".to_string()));
+    assert_eq!(normalize_optional_text(Some("   ".to_string())), None);
+    assert_eq!(normalize_optional_text(None), None);
+  }
+
+  #[test]
+  fn validate_medium_name_enforces_length_limit() {
+    assert!(validate_medium_name(Some("RPMI + 10% FBS")).is_ok());
+    assert!(validate_medium_name(None).is_ok());
+
+    let too_long = "a".repeat(81);
+    assert!(validate_medium_name(Some(too_long.as_str())).is_err());
+  }
+
+  #[test]
+  fn plate_dimensions_and_key_generation_match_expected_layouts() {
+    assert_eq!(plate_dimensions(6).unwrap(), (2, 3));
+    assert_eq!(plate_dimensions(12).unwrap(), (3, 4));
+    assert_eq!(plate_dimensions(24).unwrap(), (4, 6));
+    assert_eq!(plate_dimensions(36).unwrap(), (6, 6));
+    assert_eq!(plate_dimensions(48).unwrap(), (6, 8));
+    assert_eq!(plate_dimensions(96).unwrap(), (8, 12));
+
+    let keys_24 = build_plate_well_keys(24).unwrap();
+    assert_eq!(keys_24.len(), 24);
+    assert_eq!(keys_24.first().map(String::as_str), Some("A1"));
+    assert_eq!(keys_24.last().map(String::as_str), Some("D6"));
+
+    let keys_96 = build_plate_well_keys(96).unwrap();
+    assert_eq!(keys_96.len(), 96);
+    assert_eq!(keys_96.first().map(String::as_str), Some("A1"));
+    assert_eq!(keys_96.last().map(String::as_str), Some("H12"));
+  }
+
+  #[test]
+  fn flask_type_validation_accepts_expected_types() {
+    assert!(validate_flask_type("T25").is_ok());
+    assert!(validate_flask_type("T75").is_ok());
+    assert!(validate_flask_type("T150").is_ok());
+    assert!(validate_flask_type("T175").is_err());
+  }
 }

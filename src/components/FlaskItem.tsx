@@ -18,6 +18,18 @@ interface FlaskItemProps {
   isSelected: boolean;
   onToggleSelect: () => void;
   onFlaskUpdated?: () => void;
+  customColor?: string;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const cleaned = hex.replace("#", "").trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `rgba(37,99,235,${alpha})`;
+  }
+  const r = parseInt(cleaned.slice(0, 2), 16);
+  const g = parseInt(cleaned.slice(2, 4), 16);
+  const b = parseInt(cleaned.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function formatRelativeTime(timestamp: string, nowMs: number): string {
@@ -56,6 +68,7 @@ export default function FlaskItem({
   isSelected,
   onToggleSelect,
   onFlaskUpdated,
+  customColor,
 }: FlaskItemProps) {
   const setSelectedFlask = useAppStore((s) => s.setSelectedFlask);
   const [measurements, setMeasurements] = useState<FlaskMeasurement[]>([]);
@@ -219,8 +232,19 @@ export default function FlaskItem({
   return (
     <div
       onClick={handleClick}
-      className={`flask-item ${densityMode === "compact" ? "flask-item-compact" : ""} status-${status} ${isSelected ? "ring-2 ring-blue-500" : ""} relative`}
+      className={`flask-item ${densityMode === "compact" ? "flask-item-compact" : ""} status-${status} ${
+        isSelected ? "ring-2 ring-blue-500" : ""
+      } relative ${customColor ? "has-custom-color" : ""}`}
+      style={
+        customColor
+          ? {
+              borderColor: customColor,
+              boxShadow: `0 0 0 1px ${customColor}, 0 2px 10px ${hexToRgba(customColor, 0.16)}`,
+            }
+          : undefined
+      }
     >
+      {customColor && <div className="flask-color-accent" style={{ backgroundColor: customColor }} />}
       {isSelected && (
         <div className="absolute top-2 right-2 w-5 h-5 bg-blue-600 rounded border-2 border-blue-700 flex items-center justify-center text-white text-xs font-bold">
           ✓
@@ -314,6 +338,11 @@ export default function FlaskItem({
         <div>
           <span className="flask-info-label">Cell Flask:</span>
           <div className="flask-card-small">{flask.flaskType}</div>
+        </div>
+
+        <div>
+          <span className="flask-info-label">Medium:</span>
+          <div className="flask-card-small">{flask.medium || "Not set"}</div>
         </div>
 
         {densityMode === "detailed" && (

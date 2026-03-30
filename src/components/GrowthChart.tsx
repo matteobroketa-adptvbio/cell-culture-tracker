@@ -7,6 +7,7 @@ interface GrowthChartProps {
   maxDensity: number;
   yellowThreshold: number;
   redThreshold: number;
+  heightClassName?: string;
 }
 
 export default function GrowthChart({
@@ -15,6 +16,7 @@ export default function GrowthChart({
   maxDensity,
   yellowThreshold,
   redThreshold,
+  heightClassName = "h-64",
 }: GrowthChartProps) {
   const isDarkMode = document.documentElement.getAttribute("data-theme") === "dark";
 
@@ -62,7 +64,7 @@ export default function GrowthChart({
   };
 
   return (
-    <div className="w-full h-64 border border-gray-300 rounded bg-white p-2">
+    <div className={`w-full ${heightClassName} border border-gray-300 rounded bg-white p-2`}>
       {mergedData.length > 0 ? (
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={mergedData}>

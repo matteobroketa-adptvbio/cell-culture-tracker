@@ -1,94 +1,72 @@
 # Cell Culture Tracker
 
-Desktop-first culture operations software for wet labs.  
-Track flasks across incubators, record measurements/passages, and maintain an auditable local history with fast search, grouping, and export.
+Desktop-first wet-lab operations software built with Tauri + Rust + React.
 
-## Why This Exists
+Track flasks and multi-well plates across incubators, record measurements/passages, map plate layouts, keep an audit trail, schedule intervention reminders, and export compliance-ready reports while remaining local-first.
 
-Most labs still track flask state in notebooks, sticky notes, and ad-hoc spreadsheets.  
-This app gives technicians and scientists a single local workspace to answer:
+## What It Does
 
-- What needs attention now?
-- Which flask is ready to passage?
-- What changed, when, and why?
-- Can I export reliable records for reporting or compliance review?
+- Tracks incubators, cell lines, flasks (`T25`, `T75`, `T150`), and plates (`6`/`12`/`24`/`36`/`48`/`96` wells)
+- Records measurements and passages with operator initials
+- Updates flask card density/count status live after events
+- Supports multi-select workflows for grouping, batch passage, and batch delete (with undo window)
+- Adds visual organization with drag-and-drop card ordering/groups
+- Includes a plate mapper modal with click/drag well painting and bulk assignment
+- Provides command palette (`Ctrl/Cmd+K`) and keyboard shortcuts
+- Exports:
+  - CSV data export
+  - JSON backup/restore
+  - PDF audit report
+- Runs scheduled intervention reminders with optional desktop notifications
+- Includes light/dark mode and responsive lab-friendly UI
 
-## Core Capabilities
+## Why Labs Use It
 
-- Incubator management with temperature metadata
-- Flask tracking with optional per-flask naming (`T25`, `T75`, `T150`)
-- Measurement + passage history (editable)
-- Live card updates for density, cell count, and passage state
-- Multi-select workflows (`Ctrl/Cmd` click) for grouping, batch passage, and batch delete
-- Undo toast for pending destructive delete operations
-- Search/filter/sort panel for rapid triage
-- Command palette (`Ctrl/Cmd+K`)
-- Light/dark mode
-- CSV export of incubators, cell lines, flasks, measurements, and passages
-
-## Data Integrity & Auditability
-
-- Local SQLite persistence via Tauri/Rust backend
-- Measurement and passage records are timestamped and retained
-- Flask `updatedAt` snapshots are touched on critical edits
-- Validation guardrails prevent invalid inputs (negative counts, invalid dilution factors, etc.)
-- CSV export includes enough linked identifiers for downstream audits
-
-## UX Features
-
-- Drag-and-drop flask organization, including group sections
-- Live displacement preview while dragging in manual sort mode
-- Compact/detailed card density view toggle
-- Card sparkline for density trend
-- Due-soon badge based on projected approach to alert threshold
-- Relative “Updated” time on cards
-- Keyboard shortcuts in grid:
-  - `N` new flask
-  - `Delete` delete selected
-  - `Ctrl/Cmd+G` group selected
+- Local-first storage (SQLite via Tauri backend, no required cloud)
+- Fast interaction for bench workflows
+- Traceability through timestamps, operator attribution, and audit events
+- Guardrails for invalid inputs (negative density, invalid dilution, etc.)
+- Lightweight deployment for single-lab or single-workstation usage
 
 ## Tech Stack
 
-- **Desktop shell:** Tauri v2
-- **Backend:** Rust + rusqlite (SQLite)
-- **Frontend:** React 18 + TypeScript + Vite
-- **State:** Zustand
-- **Charts:** Recharts
-- **Styling:** Tailwind utility classes + project CSS
+- Desktop shell: Tauri v2
+- Backend: Rust + `rusqlite` (SQLite)
+- Frontend: React 18 + TypeScript + Vite
+- Styling: Tailwind utility classes + project CSS
+- State: Zustand
+- Charts: Recharts
+- Reporting: jsPDF (lazy-loaded for PDF export)
 
-## Architecture at a Glance
+## Architecture
 
 ```text
 React UI
-  -> typed API wrapper (src/lib/api.ts)
-    -> Tauri invoke commands (src-tauri/src/commands.rs)
+  -> src/lib/api.ts (typed invoke wrapper + browser mock mode)
+    -> Tauri commands (src-tauri/src/commands.rs)
       -> SQLite access layer (src-tauri/src/db.rs)
         -> local DB in app data directory
 ```
 
-Browser-only development fallback is supported through a mock localStorage-backed invoke implementation.
+## Core Workflow
 
-## Project Structure
+1. Configure cell lines (growth and alert thresholds)
+2. Add incubators
+3. Create vessels (flasks or plates)
+4. For plates, map wells with bulk assignment (cell line, density, notes)
+5. Record flask measurements and/or passage operations
+6. Organize flask cards visually (group + drag/drop)
+7. Schedule intervention reminders
+8. Export CSV/JSON/PDF for reporting or audits
 
-```text
-cell-culture-tracker/
-├── src/
-│   ├── components/          # UI components (grid, details, tabs, dialogs, chart)
-│   ├── lib/                 # API layer, calculations, formatting, store
-│   ├── types/               # TypeScript domain models
-│   ├── App.tsx              # Application shell
-│   └── index.css            # Global styling + theme rules
-├── src-tauri/
-│   ├── src/
-│   │   ├── main.rs          # Tauri setup and command registration
-│   │   ├── commands.rs      # Tauri IPC command handlers
-│   │   ├── db.rs            # SQLite schema + query functions
-│   │   ├── models.rs        # Rust data models
-│   │   └── calculations.rs  # Backend growth helpers
-│   └── Cargo.toml
-├── package.json
-└── README.md
-```
+## Data Integrity Features
+
+- Measurement/passaging events are timestamped
+- Operator initials can be captured for measurements/passages
+- Audit events are stored for create/update/delete actions
+- Flask `updatedAt` snapshots are refreshed on operational changes
+- Plate `updatedAt` snapshots are refreshed on layout changes
+- Backup/restore preserves incubators, cell lines, flasks, plates, well maps, histories, and audit events
 
 ## Quick Start
 
@@ -96,8 +74,7 @@ cell-culture-tracker/
 
 - Node.js 18+
 - Rust toolchain (`rustup`, `cargo`)
-- Tauri system prerequisites for your OS
-  - Tauri prerequisites: https://tauri.app/start/prerequisites/
+- Tauri OS prerequisites: https://tauri.app/start/prerequisites/
 
 ### Install
 
@@ -105,81 +82,64 @@ cell-culture-tracker/
 npm install
 ```
 
-### Run Desktop App (Recommended)
+### Run Desktop App
 
 ```bash
 npm run tauri:dev
 ```
 
-### Run Web-Only Mock Mode (No Tauri Window)
+### Run Browser Mock Mode
 
 ```bash
 npm run dev
 ```
 
-This mode uses localStorage mock persistence and is useful for quick UI iteration.
+This mode uses localStorage-backed mock APIs for fast UI iteration.
 
-## Build & Package
+## Build
 
 ```bash
 npm run tauri:build
 ```
 
-Output installers/bundles are generated by Tauri under `src-tauri/target/release/` according to OS target.
+## QA Commands
 
-## Usage Workflow
+```bash
+npx tsc --noEmit
+cargo check -p cell-culture-tracker
+npm run build
+```
 
-1. Create cell lines and define growth thresholds
-2. Add incubators
-3. Create flasks (optional flask name + type + starting state)
-4. Record periodic measurements
-5. Passage individual or multiple selected flasks
-6. Organize flasks into visual groups
-7. Export CSV for analysis/reporting
+## UX Highlights
 
-## Security, Privacy, and Trust
+- Search/filter/sort controls for flask triage
+- Collapsible shortcuts/handover/search rows keep vessel grid space prioritized
+- Compact/detailed card views
+- Due-soon badge based on growth projections
+- Drag reorder with live displacement preview in manual mode
+- Shift handover notes per incubator
+- Plate cards with fill-state preview and mapper drill-down
+- Reminders modal with due-state handling and optional desktop notifications
 
-- Local-first by default; no cloud dependency required
-- No mandatory external account
-- Data stays on device unless you explicitly export
-- Designed for operational traceability and reproducibility
+## Security and Privacy
 
-## Operational Notes
+- Local-first by default
+- No account required
+- No forced external sync
+- Data only leaves the machine when explicitly exported
 
-- Manual drag ordering is disabled when sort mode is not `Manual`
-- Delete uses a short undo window before commit
-- Large bundled JS chunk warning exists in current Vite build; functional but can be optimized later with code-splitting
+## Known Tradeoffs
 
-## Development Tips
+- Concurrency is local-single-user oriented (no distributed lock manager)
+- Plate wells are layout-tracking focused (no per-well growth/passaging history in current version)
+- PDF generation intentionally focuses on operational audit readability over print-design richness
+- Very large datasets may increase JS bundle and render cost (CSV/PDF remain functional)
 
-- Run type checks:
-  ```bash
-  npx tsc --noEmit
-  ```
-- Check Rust compile:
-  ```bash
-  cargo check -p cell-culture-tracker
-  ```
-- Frontend build:
-  ```bash
-  npm run build
-  ```
+## Documentation Policy
 
-## Roadmap Ideas
+`README.md` is the canonical product and setup document.
 
-- Optional multi-user sync layer
-- PDF audit report generator
-- Notification engine for scheduled interventions
-- Advanced analytics (growth-rate deviation, anomaly detection)
-
-## Contributing
-
-PRs are welcome. Please include:
-
-- a clear problem statement
-- reproducible test steps
-- screenshots/GIFs for UI changes
-- any schema migration notes
+`GETTING_STARTED.md`, `QUICKSTART.md`, and `SETUP_INSTRUCTIONS.md` are intentionally lightweight helper pointers only.
 
 ## License
 

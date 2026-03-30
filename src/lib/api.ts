@@ -1,10 +1,15 @@
 import {
+  AuditEvent,
+  BackupPayload,
   CellLine,
   Flask,
   FlaskMeasurement,
   FlaskPassageHistory,
   Incubator,
+  Plate,
+  PlateWell,
 } from "../types";
+import { PlateFormat, buildWellKeys } from "./plates";
 
 type InvokeFn = (command: string, args?: Record<string, unknown>) => Promise<any>;
 
@@ -12,8 +17,11 @@ const STORAGE_KEYS = {
   cellLines: "cellLines",
   incubators: "incubators",
   flasks: "flasks",
+  plates: "plates",
+  plateWells: "plateWells",
   measurements: "measurements",
   passages: "passages",
+  auditEvents: "auditEvents",
 } as const;
 
 function nowIso(): string {
@@ -43,11 +51,25 @@ function normalizeFlaskType(value: unknown): Flask["flaskType"] {
   return value === "T25" || value === "T75" || value === "T150" ? value : "T75";
 }
 
+function normalizePlateFormat(value: unknown): Plate["format"] {
+  const numeric = Number(value);
+  return numeric === 6 ||
+    numeric === 12 ||
+    numeric === 24 ||
+    numeric === 36 ||
+    numeric === 48 ||
+    numeric === 96
+    ? (numeric as Plate["format"])
+    : 96;
+}
+
 function normalizeFlask(flask: Flask): Flask {
   const normalizedName = typeof flask.flaskName === "string" ? flask.flaskName.trim() : "";
+  const normalizedMedium = typeof flask.medium === "string" ? flask.medium.trim() : "";
   return {
     ...flask,
     flaskName: normalizedName || undefined,
+    medium: normalizedMedium || undefined,
     flaskType: normalizeFlaskType((flask as Partial<Flask>).flaskType),
   };
 }
@@ -58,6 +80,61 @@ function getMockFlasks(): Flask[] {
 
 function setMockFlasks(flasks: Flask[]): void {
   setStore(STORAGE_KEYS.flasks, flasks.map(normalizeFlask));
+}
+
+function normalizePlate(plate: Plate): Plate {
+  return {
+    ...plate,
+    name: (plate.name || "").trim(),
+    format: normalizePlateFormat((plate as Partial<Plate>).format),
+    primaryCellLineId: plate.primaryCellLineId || undefined,
+  };
+}
+
+function getMockPlates(): Plate[] {
+  return getStore<Plate>(STORAGE_KEYS.plates).map(normalizePlate);
+}
+
+function setMockPlates(plates: Plate[]): void {
+  setStore(STORAGE_KEYS.plates, plates.map(normalizePlate));
+}
+
+function getMockPlateWells(): PlateWell[] {
+  return getStore<PlateWell>(STORAGE_KEYS.plateWells);
+}
+
+function setMockPlateWells(wells: PlateWell[]): void {
+  setStore(STORAGE_KEYS.plateWells, wells);
+}
+
+function getMockAuditEvents(): AuditEvent[] {
+  return getStore<AuditEvent>(STORAGE_KEYS.auditEvents).sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
+}
+
+function setMockAuditEvents(events: AuditEvent[]): void {
+  setStore(STORAGE_KEYS.auditEvents, events);
+}
+
+function addMockAuditEvent(
+  action: string,
+  entityType: string,
+  entityId: string,
+  details?: string,
+  operatorInitials?: string,
+): void {
+  const events = getMockAuditEvents();
+  events.push({
+    id: newId(),
+    timestamp: nowIso(),
+    action,
+    entityType,
+    entityId,
+    operatorInitials: operatorInitials?.trim() || undefined,
+    details: details?.trim() || undefined,
+  });
+  setMockAuditEvents(events);
 }
 
 function getLatestMockDensity(
@@ -173,6 +250,12 @@ const createMockInvoke = (): InvokeFn => {
         };
         cellLines.push(newCellLine);
         setStore(STORAGE_KEYS.cellLines, cellLines);
+        addMockAuditEvent(
+          "create",
+          "cell_line",
+          newCellLine.id,
+          `name=${newCellLine.name}`,
+        );
         return newCellLine;
       }
 
@@ -194,6 +277,12 @@ const createMockInvoke = (): InvokeFn => {
           redAlertThreshold: Number(args.redAlertThreshold),
         };
         setStore(STORAGE_KEYS.cellLines, cellLines);
+        addMockAuditEvent(
+          "update",
+          "cell_line",
+          cellLines[index].id,
+          `name=${cellLines[index].name}`,
+        );
         return cellLines[index];
       }
 
@@ -219,6 +308,7 @@ const createMockInvoke = (): InvokeFn => {
             (passage) => !removedFlaskIds.has(passage.flaskId),
           ),
         );
+        addMockAuditEvent("delete", "cell_line", id);
         return undefined;
       }
 
@@ -233,6 +323,12 @@ const createMockInvoke = (): InvokeFn => {
         };
         incubators.push(newIncubator);
         setStore(STORAGE_KEYS.incubators, incubators);
+        addMockAuditEvent(
+          "create",
+          "incubator",
+          newIncubator.id,
+          `name=${newIncubator.name};temperature=${newIncubator.temperature}`,
+        );
         return newIncubator;
       }
 
@@ -252,6 +348,12 @@ const createMockInvoke = (): InvokeFn => {
           description: args.description ? String(args.description) : undefined,
         };
         setStore(STORAGE_KEYS.incubators, incubators);
+        addMockAuditEvent(
+          "update",
+          "incubator",
+          incubators[index].id,
+          `name=${incubators[index].name};temperature=${incubators[index].temperature}`,
+        );
         return incubators[index];
       }
 
@@ -279,6 +381,7 @@ const createMockInvoke = (): InvokeFn => {
             (passage) => !removedFlaskIds.has(passage.flaskId),
           ),
         );
+        addMockAuditEvent("delete", "incubator", id);
         return undefined;
       }
 
@@ -291,6 +394,7 @@ const createMockInvoke = (): InvokeFn => {
           cellLineId: String(args.cellLineId),
           flaskName: args.flaskName ? String(args.flaskName).trim() : undefined,
           flaskType: String(args.flaskType || "T75") as Flask["flaskType"],
+          medium: args.medium ? String(args.medium).trim() : undefined,
           volume: Number(args.volume),
           passageNumber: Number(args.passageNumber),
           initialCellDensity: Number(args.initialCellDensity),
@@ -300,6 +404,12 @@ const createMockInvoke = (): InvokeFn => {
         };
         flasks.push(newFlask);
         setMockFlasks(flasks);
+        addMockAuditEvent(
+          "create",
+          "flask",
+          newFlask.id,
+          `incubatorId=${newFlask.incubatorId};cellLineId=${newFlask.cellLineId};flaskType=${newFlask.flaskType};medium=${newFlask.medium || ""}`,
+        );
         return newFlask;
       }
 
@@ -317,6 +427,35 @@ const createMockInvoke = (): InvokeFn => {
           updatedAt: nowIso(),
         };
         setMockFlasks(flasks);
+        addMockAuditEvent(
+          "update",
+          "flask",
+          id,
+          `flaskName=${flasks[index].flaskName || ""}`,
+        );
+        return flasks[index];
+      }
+
+      case "update_flask_medium": {
+        const id = String(args.id);
+        const flasks = getMockFlasks();
+        const index = flasks.findIndex((flask) => flask.id === id);
+        if (index < 0) {
+          throw new Error("Flask not found");
+        }
+        const normalizedMedium = args.medium ? String(args.medium).trim() : "";
+        flasks[index] = {
+          ...flasks[index],
+          medium: normalizedMedium || undefined,
+          updatedAt: nowIso(),
+        };
+        setMockFlasks(flasks);
+        addMockAuditEvent(
+          "update",
+          "flask",
+          id,
+          `medium=${flasks[index].medium || ""}`,
+        );
         return flasks[index];
       }
 
@@ -342,22 +481,161 @@ const createMockInvoke = (): InvokeFn => {
             (passage) => passage.flaskId !== id,
           ),
         );
+        addMockAuditEvent("delete", "flask", id);
         return undefined;
+      }
+
+      case "create_plate": {
+        const plates = getMockPlates();
+        const plateWells = getMockPlateWells();
+        const createdAt = nowIso();
+        const format = normalizePlateFormat(args.format);
+        const isMixed = Boolean(args.isMixed);
+        const plate: Plate = {
+          id: newId(),
+          incubatorId: String(args.incubatorId),
+          name: String(args.name || "").trim(),
+          format,
+          isMixed,
+          primaryCellLineId: isMixed
+            ? undefined
+            : (args.primaryCellLineId ? String(args.primaryCellLineId) : undefined),
+          createdAt,
+          updatedAt: createdAt,
+        };
+        plates.push(plate);
+        setMockPlates(plates);
+
+        const wellKeys = buildWellKeys(format as PlateFormat);
+        for (const wellKey of wellKeys) {
+          plateWells.push({
+            id: newId(),
+            plateId: plate.id,
+            wellKey,
+            updatedAt: createdAt,
+          });
+        }
+        setMockPlateWells(plateWells);
+        addMockAuditEvent(
+          "create",
+          "plate",
+          plate.id,
+          `incubatorId=${plate.incubatorId};name=${plate.name};format=${plate.format};mixed=${plate.isMixed}`,
+        );
+        return plate;
+      }
+
+      case "get_plates": {
+        const incubatorId = String(args.incubatorId);
+        return getMockPlates().filter((plate) => plate.incubatorId === incubatorId);
+      }
+
+      case "delete_plate": {
+        const id = String(args.id);
+        setMockPlates(getMockPlates().filter((plate) => plate.id !== id));
+        setMockPlateWells(getMockPlateWells().filter((well) => well.plateId !== id));
+        addMockAuditEvent("delete", "plate", id);
+        return undefined;
+      }
+
+      case "get_plate_wells": {
+        const plateId = String(args.plateId);
+        return getMockPlateWells()
+          .filter((well) => well.plateId === plateId)
+          .sort((a, b) => a.wellKey.localeCompare(b.wellKey, undefined, { numeric: true }));
+      }
+
+      case "set_plate_wells": {
+        const plateId = String(args.plateId);
+        const selectedKeys = ((args.wellKeys as string[]) || [])
+          .map((key) => String(key).trim().toUpperCase())
+          .filter(Boolean);
+        if (selectedKeys.length === 0) {
+          throw new Error("At least one well key is required");
+        }
+
+        const now = nowIso();
+        const normalizedCellLineId = args.cellLineId ? String(args.cellLineId) : undefined;
+        const normalizedDensity =
+          args.seedingDensity === null || args.seedingDensity === undefined
+            ? undefined
+            : Number(args.seedingDensity);
+        const normalizedNotes = args.notes ? String(args.notes) : undefined;
+
+        const wells = getMockPlateWells();
+        for (const key of selectedKeys) {
+          const index = wells.findIndex((well) => well.plateId === plateId && well.wellKey === key);
+          if (index >= 0) {
+            wells[index] = {
+              ...wells[index],
+              cellLineId: normalizedCellLineId,
+              seedingDensity: Number.isFinite(normalizedDensity) ? normalizedDensity : undefined,
+              notes: normalizedNotes || undefined,
+              updatedAt: now,
+            };
+          } else {
+            wells.push({
+              id: newId(),
+              plateId,
+              wellKey: key,
+              cellLineId: normalizedCellLineId,
+              seedingDensity: Number.isFinite(normalizedDensity) ? normalizedDensity : undefined,
+              notes: normalizedNotes || undefined,
+              updatedAt: now,
+            });
+          }
+        }
+        setMockPlateWells(wells);
+
+        const plates = getMockPlates();
+        const plateIndex = plates.findIndex((plate) => plate.id === plateId);
+        if (plateIndex >= 0) {
+          plates[plateIndex] = {
+            ...plates[plateIndex],
+            updatedAt: now,
+          };
+          setMockPlates(plates);
+        }
+
+        addMockAuditEvent(
+          "update",
+          "plate_layout",
+          plateId,
+          `wellCount=${selectedKeys.length};cellLineId=${normalizedCellLineId || ""};seedingDensity=${
+            Number.isFinite(normalizedDensity) ? normalizedDensity : ""
+          };notesPresent=${Boolean(normalizedNotes)}`,
+        );
+
+        return wells
+          .filter((well) => well.plateId === plateId)
+          .sort((a, b) => a.wellKey.localeCompare(b.wellKey, undefined, { numeric: true }));
       }
 
       case "add_measurement": {
         const measurements = getStore<FlaskMeasurement>(STORAGE_KEYS.measurements);
+        const normalizedOperator =
+          typeof args.operatorInitials === "string" && args.operatorInitials.trim()
+            ? args.operatorInitials.trim().toUpperCase()
+            : undefined;
         const newMeasurement: FlaskMeasurement = {
           id: newId(),
           flaskId: String(args.flaskId),
           timestamp: nowIso(),
           measuredCellDensity: Number(args.measuredCellDensity),
           volume: Number(args.volume),
+          operatorInitials: normalizedOperator,
           notes: args.notes ? String(args.notes) : undefined,
         };
         measurements.push(newMeasurement);
         setStore(STORAGE_KEYS.measurements, measurements);
         touchMockFlask(newMeasurement.flaskId);
+        addMockAuditEvent(
+          "create",
+          "measurement",
+          newMeasurement.id,
+          `flaskId=${newMeasurement.flaskId};density=${newMeasurement.measuredCellDensity};volume=${newMeasurement.volume}`,
+          normalizedOperator,
+        );
         return newMeasurement;
       }
 
@@ -374,14 +652,26 @@ const createMockInvoke = (): InvokeFn => {
         if (index < 0) {
           throw new Error("Measurement not found");
         }
+        const normalizedOperator =
+          typeof args.operatorInitials === "string" && args.operatorInitials.trim()
+            ? args.operatorInitials.trim().toUpperCase()
+            : undefined;
         measurements[index] = {
           ...measurements[index],
           measuredCellDensity: Number(args.measuredCellDensity),
           volume: Number(args.volume),
+          operatorInitials: normalizedOperator,
           notes: args.notes ? String(args.notes) : undefined,
         };
         setStore(STORAGE_KEYS.measurements, measurements);
         touchMockFlask(measurements[index].flaskId);
+        addMockAuditEvent(
+          "update",
+          "measurement",
+          measurements[index].id,
+          `flaskId=${measurements[index].flaskId};density=${measurements[index].measuredCellDensity};volume=${measurements[index].volume}`,
+          normalizedOperator,
+        );
         return measurements[index];
       }
 
@@ -398,6 +688,13 @@ const createMockInvoke = (): InvokeFn => {
         );
         if (existing) {
           touchMockFlask(existing.flaskId);
+          addMockAuditEvent(
+            "delete",
+            "measurement",
+            id,
+            `flaskId=${existing.flaskId};density=${existing.measuredCellDensity};volume=${existing.volume}`,
+            existing.operatorInitials,
+          );
         }
         return undefined;
       }
@@ -406,7 +703,26 @@ const createMockInvoke = (): InvokeFn => {
         const flaskId = String(args.flaskId);
         const dilutionFactor = Number(args.dilutionFactor);
         const volume = Number(args.volume);
-        return executeMockPassage(flaskId, dilutionFactor, volume);
+        const passage = executeMockPassage(flaskId, dilutionFactor, volume);
+        const normalizedOperator =
+          typeof args.operatorInitials === "string" && args.operatorInitials.trim()
+            ? args.operatorInitials.trim().toUpperCase()
+            : undefined;
+        const passages = getStore<FlaskPassageHistory>(STORAGE_KEYS.passages);
+        const index = passages.findIndex((entry) => entry.id === passage.id);
+        if (index >= 0) {
+          passages[index] = { ...passages[index], operatorInitials: normalizedOperator };
+          setStore(STORAGE_KEYS.passages, passages);
+          addMockAuditEvent(
+            "create",
+            "passage",
+            passage.id,
+            `flaskId=${passage.flaskId};passage=${passage.passageNumber};dilutionFactor=${passage.dilutionFactor};volume=${passage.volume}`,
+            normalizedOperator,
+          );
+          return passages[index];
+        }
+        return passage;
       }
 
       case "get_passage_history": {
@@ -426,6 +742,10 @@ const createMockInvoke = (): InvokeFn => {
         const existing = passages[passageIndex];
         const dilutionFactor = Number(args.dilutionFactor);
         const volume = Number(args.volume);
+        const normalizedOperator =
+          typeof args.operatorInitials === "string" && args.operatorInitials.trim()
+            ? args.operatorInitials.trim().toUpperCase()
+            : undefined;
         const sourceDensity = existing.cellDensityAtPassage * existing.dilutionFactor;
         const recalculatedDensity = sourceDensity / dilutionFactor;
 
@@ -434,9 +754,17 @@ const createMockInvoke = (): InvokeFn => {
           dilutionFactor,
           volume,
           cellDensityAtPassage: recalculatedDensity,
+          operatorInitials: normalizedOperator,
         };
         setStore(STORAGE_KEYS.passages, passages);
         touchMockFlask(existing.flaskId);
+        addMockAuditEvent(
+          "update",
+          "passage",
+          existing.id,
+          `flaskId=${existing.flaskId};passage=${existing.passageNumber};dilutionFactor=${dilutionFactor};volume=${volume}`,
+          normalizedOperator,
+        );
 
         // Update flask snapshot if this is the latest passage for the flask.
         const latestPassage = passages
@@ -465,18 +793,82 @@ const createMockInvoke = (): InvokeFn => {
         const flaskIds = (args.flaskIds as string[]) || [];
         const dilutionFactor = Number(args.dilutionFactor);
         const volume = Number(args.volume);
+        const normalizedOperator =
+          typeof args.operatorInitials === "string" && args.operatorInitials.trim()
+            ? args.operatorInitials.trim().toUpperCase()
+            : undefined;
         const results: FlaskPassageHistory[] = [];
 
         for (const flaskId of flaskIds) {
-          results.push(executeMockPassage(flaskId, dilutionFactor, volume));
+          const created = executeMockPassage(flaskId, dilutionFactor, volume);
+          results.push({ ...created, operatorInitials: normalizedOperator });
+          addMockAuditEvent(
+            "create",
+            "passage",
+            created.id,
+            `flaskId=${created.flaskId};passage=${created.passageNumber};dilutionFactor=${created.dilutionFactor};volume=${created.volume}`,
+            normalizedOperator,
+          );
         }
+        const passages = getStore<FlaskPassageHistory>(STORAGE_KEYS.passages).map((passage) =>
+          results.some((created) => created.id === passage.id)
+            ? {
+                ...passage,
+                operatorInitials: normalizedOperator,
+              }
+            : passage,
+        );
+        setStore(STORAGE_KEYS.passages, passages);
         return results;
+      }
+
+      case "get_audit_events":
+        return getMockAuditEvents();
+
+      case "export_backup": {
+        const payload: BackupPayload = {
+          version: "1",
+          exportedAt: nowIso(),
+          incubators: getStore<Incubator>(STORAGE_KEYS.incubators),
+          cellLines: getStore<CellLine>(STORAGE_KEYS.cellLines),
+          flasks: getMockFlasks(),
+          plates: getMockPlates(),
+          measurements: getStore<FlaskMeasurement>(STORAGE_KEYS.measurements),
+          passages: getStore<FlaskPassageHistory>(STORAGE_KEYS.passages),
+          plateWells: getMockPlateWells(),
+          auditEvents: getMockAuditEvents(),
+        };
+        return payload;
+      }
+
+      case "import_backup": {
+        const payload = args.payload as BackupPayload;
+        if (!payload || typeof payload !== "object") {
+          throw new Error("Invalid backup payload");
+        }
+        setStore(STORAGE_KEYS.incubators, payload.incubators || []);
+        setStore(STORAGE_KEYS.cellLines, payload.cellLines || []);
+        setMockFlasks(payload.flasks || []);
+        setMockPlates(payload.plates || []);
+        setStore(STORAGE_KEYS.measurements, payload.measurements || []);
+        setStore(STORAGE_KEYS.passages, payload.passages || []);
+        setMockPlateWells(payload.plateWells || []);
+        setStore(STORAGE_KEYS.auditEvents, payload.auditEvents || []);
+        addMockAuditEvent(
+          "import",
+          "backup",
+          "system",
+          `version=${payload.version};exportedAt=${payload.exportedAt}`,
+        );
+        return undefined;
       }
 
       case "export_to_csv": {
         const incubators = getStore<Incubator>(STORAGE_KEYS.incubators);
         const cellLines = getStore<CellLine>(STORAGE_KEYS.cellLines);
         const flasks = getMockFlasks();
+        const plates = getMockPlates();
+        const plateWells = getMockPlateWells();
         const measurements = getStore<FlaskMeasurement>(STORAGE_KEYS.measurements);
         const passages = getStore<FlaskPassageHistory>(STORAGE_KEYS.passages);
 
@@ -484,6 +876,8 @@ const createMockInvoke = (): InvokeFn => {
           "recordType",
           "id",
           "flaskType",
+          "plateFormat",
+          "wellKey",
           "incubatorId",
           "cellLineId",
           "flaskId",
@@ -495,6 +889,7 @@ const createMockInvoke = (): InvokeFn => {
           "cellDensityAtPassage",
           "volume",
           "temperature",
+          "operatorInitials",
           "notes",
           "createdAt",
           "updatedAt",
@@ -505,6 +900,8 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "incubator",
             incubator.id,
+            "",
+            "",
             "",
             incubator.id,
             "",
@@ -517,6 +914,7 @@ const createMockInvoke = (): InvokeFn => {
             "",
             "",
             incubator.temperature,
+            "",
             incubator.description || "",
             incubator.createdAt,
             "",
@@ -526,6 +924,8 @@ const createMockInvoke = (): InvokeFn => {
           rows.push([
             "cellLine",
             line.id,
+            "",
+            "",
             "",
             "",
             line.id,
@@ -538,6 +938,7 @@ const createMockInvoke = (): InvokeFn => {
             "",
             line.maxDensity,
             line.doublingTime,
+            "",
             `yellow=${line.yellowAlertThreshold};red=${line.redAlertThreshold}`,
             line.createdAt,
             "",
@@ -548,6 +949,8 @@ const createMockInvoke = (): InvokeFn => {
             "flask",
             flask.id,
             flask.flaskType,
+            "",
+            "",
             flask.incubatorId,
             flask.cellLineId,
             flask.id,
@@ -559,9 +962,55 @@ const createMockInvoke = (): InvokeFn => {
             "",
             flask.volume,
             "",
-            `initialCellCount=${flask.initialCellCount}`,
+            "",
+            `initialCellCount=${flask.initialCellCount};medium=${flask.medium || ""}`,
             flask.createdAt,
             flask.updatedAt,
+          ]);
+        }
+        for (const plate of plates) {
+          rows.push([
+            "plate",
+            plate.id,
+            "",
+            plate.format,
+            "",
+            plate.incubatorId,
+            plate.primaryCellLineId || "",
+            "",
+            plate.name,
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            `mixed=${plate.isMixed}`,
+            plate.createdAt,
+            plate.updatedAt,
+          ]);
+        }
+        for (const well of plateWells) {
+          const plate = plates.find((entry) => entry.id === well.plateId);
+          rows.push([
+            "plateWell",
+            well.id,
+            "",
+            plate?.format || "",
+            well.wellKey,
+            plate?.incubatorId || "",
+            well.cellLineId || "",
+            "",
+            "",
+            well.updatedAt,
+            "",
+            "",
+            well.seedingDensity ?? "",
+            "",
+            "",
+            well.notes || "",
+            "",
+            "",
           ]);
         }
         for (const measurement of measurements) {
@@ -569,6 +1018,8 @@ const createMockInvoke = (): InvokeFn => {
             "measurement",
             measurement.id,
             flasks.find((f) => f.id === measurement.flaskId)?.flaskType || "",
+            "",
+            "",
             "",
             "",
             measurement.flaskId,
@@ -580,6 +1031,7 @@ const createMockInvoke = (): InvokeFn => {
             "",
             measurement.volume,
             "",
+            measurement.operatorInitials || "",
             measurement.notes || "",
             "",
             "",
@@ -592,6 +1044,8 @@ const createMockInvoke = (): InvokeFn => {
             flasks.find((f) => f.id === passage.flaskId)?.flaskType || "",
             "",
             "",
+            "",
+            "",
             passage.flaskId,
             "",
             passage.timestamp,
@@ -601,6 +1055,7 @@ const createMockInvoke = (): InvokeFn => {
             passage.cellDensityAtPassage,
             passage.volume,
             "",
+            passage.operatorInitials || "",
             "",
             "",
             "",
@@ -660,6 +1115,7 @@ export async function createFlask(
   incubatorId: string,
   cellLineId: string,
   flaskType: Flask["flaskType"],
+  medium: string | undefined,
   volume: number,
   passageNumber: number,
   initialCellDensity: number,
@@ -671,6 +1127,7 @@ export async function createFlask(
     cellLineId,
     flaskName,
     flaskType,
+    medium,
     volume,
     passageNumber,
     initialCellDensity,
@@ -691,6 +1148,58 @@ export async function updateFlaskName(
   flaskName?: string,
 ): Promise<Flask> {
   return invoke("update_flask_name", { id, flaskName });
+}
+
+export async function updateFlaskMedium(
+  id: string,
+  medium?: string,
+): Promise<Flask> {
+  return invoke("update_flask_medium", { id, medium });
+}
+
+// Plate API
+export async function createPlate(
+  incubatorId: string,
+  name: string,
+  format: Plate["format"],
+  isMixed: boolean,
+  primaryCellLineId?: string,
+): Promise<Plate> {
+  return invoke("create_plate", {
+    incubatorId,
+    name,
+    format,
+    isMixed,
+    primaryCellLineId,
+  });
+}
+
+export async function getPlates(incubatorId: string): Promise<Plate[]> {
+  return invoke("get_plates", { incubatorId });
+}
+
+export async function deletePlate(id: string): Promise<void> {
+  return invoke("delete_plate", { id });
+}
+
+export async function getPlateWells(plateId: string): Promise<PlateWell[]> {
+  return invoke("get_plate_wells", { plateId });
+}
+
+export async function setPlateWells(
+  plateId: string,
+  wellKeys: string[],
+  cellLineId?: string,
+  seedingDensity?: number,
+  notes?: string,
+): Promise<PlateWell[]> {
+  return invoke("set_plate_wells", {
+    plateId,
+    wellKeys,
+    cellLineId,
+    seedingDensity,
+    notes,
+  });
 }
 
 // Cell line API
@@ -741,12 +1250,14 @@ export async function addMeasurement(
   flaskId: string,
   measuredCellDensity: number,
   volume: number,
+  operatorInitials?: string,
   notes?: string,
 ): Promise<FlaskMeasurement> {
   return invoke("add_measurement", {
     flaskId,
     measuredCellDensity,
     volume,
+    operatorInitials,
     notes,
   });
 }
@@ -759,12 +1270,14 @@ export async function editMeasurement(
   id: string,
   measuredCellDensity: number,
   volume: number,
+  operatorInitials?: string,
   notes?: string,
 ): Promise<FlaskMeasurement> {
   return invoke("edit_measurement", {
     id,
     measuredCellDensity,
     volume,
+    operatorInitials,
     notes,
   });
 }
@@ -778,8 +1291,9 @@ export async function passageFlask(
   flaskId: string,
   dilutionFactor: number,
   volume: number,
+  operatorInitials?: string,
 ): Promise<FlaskPassageHistory> {
-  return invoke("passage_flask", { flaskId, dilutionFactor, volume });
+  return invoke("passage_flask", { flaskId, dilutionFactor, volume, operatorInitials });
 }
 
 export async function getPassageHistory(flaskId: string): Promise<FlaskPassageHistory[]> {
@@ -790,8 +1304,9 @@ export async function editPassage(
   id: string,
   dilutionFactor: number,
   volume: number,
+  operatorInitials?: string,
 ): Promise<FlaskPassageHistory> {
-  return invoke("edit_passage", { id, dilutionFactor, volume });
+  return invoke("edit_passage", { id, dilutionFactor, volume, operatorInitials });
 }
 
 // Batch operations
@@ -799,11 +1314,32 @@ export async function batchPassageFlasks(
   flaskIds: string[],
   dilutionFactor: number,
   volume: number,
+  operatorInitials?: string,
 ): Promise<FlaskPassageHistory[]> {
-  return invoke("batch_passage_flasks", { flaskIds, dilutionFactor, volume });
+  return invoke("batch_passage_flasks", {
+    flaskIds,
+    dilutionFactor,
+    volume,
+    operatorInitials,
+  });
 }
 
 export async function exportToCSV(): Promise<string> {
   return invoke("export_to_csv");
+}
+
+export async function getAuditEvents(): Promise<AuditEvent[]> {
+  return invoke("get_audit_events");
+}
+
+export async function exportBackup(): Promise<BackupPayload> {
+  return invoke("export_backup");
+}
+
+export async function importBackup(
+  payload: BackupPayload,
+  replaceExisting = true,
+): Promise<void> {
+  return invoke("import_backup", { payload, replaceExisting });
 }
 

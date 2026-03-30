@@ -219,6 +219,12 @@ export default function CellLineManager({
     onComplete?.();
   };
 
+  const openCellLineHelp = (cellLineName: string) => {
+    const query = encodeURIComponent(`${cellLineName} cell line culture tips tricks`);
+    const url = `https://www.google.com/search?q=${query}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
       <div className="bg-white rounded-lg p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -411,6 +417,12 @@ export default function CellLineManager({
                         className="px-2 py-1 text-xs border rounded hover:bg-gray-100"
                       >
                         Edit
+                      </button>
+                      <button
+                        onClick={() => openCellLineHelp(cellLine.name)}
+                        className="px-2 py-1 text-xs border border-blue-300 text-blue-700 rounded hover:bg-blue-50"
+                      >
+                        Help
                       </button>
                       <button
                         onClick={() => handleDeleteCellLine(cellLine)}
