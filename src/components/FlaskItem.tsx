@@ -36,11 +36,27 @@ export default function FlaskItem({
   }, [flask.id]);
 
   // Memoize the current density and status calculation
-  const { currentDensity, currentCellCount, status } = useMemo(() => {
-    const density = getCurrentDensity(cellLine, passages, measurements, new Date());
+  const { currentDensity, currentCellCount, currentPassage, status } = useMemo(() => {
+    const density = getCurrentDensity(
+      cellLine,
+      passages,
+      measurements,
+      new Date(),
+      flask.initialCellDensity,
+      new Date(flask.createdAt),
+    );
     const cellCount = density * flask.volume;
+    const latestPassage = passages
+      .slice()
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+    const currentPassageNumber = latestPassage?.passageNumber ?? flask.passageNumber;
     const flaskStatus = getFlaskStatus(density, cellLine);
-    return { currentDensity: density, currentCellCount: cellCount, status: flaskStatus };
+    return {
+      currentDensity: density,
+      currentCellCount: cellCount,
+      currentPassage: currentPassageNumber,
+      status: flaskStatus,
+    };
   }, [flask, cellLine, passages, measurements]);
 
   const handleClick = (e: React.MouseEvent) => {
@@ -73,7 +89,7 @@ export default function FlaskItem({
           </div>
           <div>
             <span className="flask-info-label">Passage:</span>
-            <div className="flask-info-value">{flask.passageNumber}</div>
+            <div className="flask-info-value">{currentPassage}</div>
           </div>
           <div>
             <span className="flask-info-label">Density:</span>
@@ -87,7 +103,7 @@ export default function FlaskItem({
           <div>
             <strong>{cellLine.name}</strong>
           </div>
-          <div>Passage: {flask.passageNumber}</div>
+          <div>Passage: {currentPassage}</div>
           <div>Current Density: {(currentDensity / 1e6).toFixed(2)}M/mL</div>
           <div>Current Cells: {(currentCellCount / 1e6).toFixed(1)}M</div>
           <div>Status: <span className={`font-bold ${status === "healthy" ? "text-green-600" : status === "ready" ? "text-yellow-600" : "text-red-600"}`}>{status}</span></div>

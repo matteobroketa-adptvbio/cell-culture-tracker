@@ -1,6 +1,6 @@
 # 🚀 Cell Culture Tracker - Quick Start Guide
 
-**Status**: 95% Ready! Only Rust installation remains.
+**Status**: Feature-complete core workflow (passage, measurement, batch operations, export) with local persistence.
 
 ## What's Been Completed ✅
 
@@ -122,10 +122,10 @@ cell-culture-tracker/
 - ✅ Cell line library with configurable growth parameters
 - ✅ Theoretical density calculations (density-dependent growth model)
 - ✅ Color-coded status indicators (healthy/ready/overconfluent)
-- ⏳ Growth curve visualization (pending full implementation)
-- ⏳ Measurement recording and editing (TODO: complete implementation)
-- ⏳ Batch passage operations (TODO: complete implementation)
-- ⏳ CSV export (TODO: complete implementation)
+- ✅ Growth curve visualization with measured-vs-theoretical overlays
+- ✅ Measurement recording, editing, and deletion
+- ✅ Batch passage operations with per-flask history updates
+- ✅ CSV export across incubators, cell lines, flasks, measurements, and passages
 
 ## Common Issues & Solutions 🆘
 

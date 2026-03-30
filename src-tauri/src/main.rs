@@ -3,8 +3,9 @@
   windows_subsystem = "windows"
 )]
 
+use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{State, Manager};
+use tauri::Manager;
 
 mod db;
 mod models;
@@ -15,7 +16,7 @@ use db::Database;
 
 #[derive(Default)]
 pub struct AppState {
-  db: Mutex<Option<Database>>,
+  pub db_path: Mutex<Option<PathBuf>>,
 }
 
 fn main() {
@@ -23,11 +24,15 @@ fn main() {
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_fs::init())
     .manage(AppState::default())
-    .setup(|_app| {
-      // Initialize database in current directory for now
-      let db_path = "cell_culture.db";
-      let db = Database::new(&std::path::PathBuf::from(db_path)).expect("Failed to initialize database");
-      
+    .setup(|app| {
+      let app_data_dir = app.path().app_data_dir()?;
+      std::fs::create_dir_all(&app_data_dir)?;
+      let db_path = app_data_dir.join("cell_culture.db");
+
+      Database::new(&db_path).expect("Failed to initialize database");
+      let state = app.state::<AppState>();
+      *state.db_path.lock().expect("Failed to lock app state") = Some(db_path);
+
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![

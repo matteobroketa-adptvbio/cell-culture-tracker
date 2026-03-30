@@ -3,7 +3,7 @@ export interface CellLine {
   name: string;
   doublingTime: number; // hours
   maxDensity: number; // cells/mL
-  yellorAlertThreshold: number; // % of maxDensity (default 80)
+  yellowAlertThreshold: number; // % of maxDensity (default 80)
   redAlertThreshold: number; // % of maxDensity (default 100)
   createdAt: string;
 }
@@ -19,10 +19,10 @@ export interface Incubator {
 export interface FlaskMeasurement {
   id: string;
   flaskId: string;
+  timestamp: string;
   measuredCellDensity: number; // cells/mL (actual measurement)
   volume: number; // mL
   notes?: string;
-  createdAt: string;
 }
 
 export interface Flask {

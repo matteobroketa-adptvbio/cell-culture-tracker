@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Incubator, Flask, CellLine } from "./types";
-import { getIncubators, getFlasks, getCellLines } from "./lib/api";
+import { exportToCSV, getCellLines, getFlasks, getIncubators } from "./lib/api";
 import IncubatorTabs from "./components/IncubatorTabs";
 import FlaskGrid from "./components/FlaskGrid";
 import FlaskDetailsPanel from "./components/FlaskDetailsPanel";
@@ -18,39 +18,89 @@ export default function App() {
   const selectedIncubatorId = useAppStore((s) => s.selectedIncubatorId);
   const selectedFlaskId = useAppStore((s) => s.selectedFlaskId);
 
+  const selectedFlask = useMemo(
+    () => flasks.find((f) => f.id === selectedFlaskId) || null,
+    [flasks, selectedFlaskId],
+  );
+
+  const reloadAllData = useCallback(async (preferredIncubatorId?: string | null) => {
+    try {
+      const [incs, lines] = await Promise.all([getIncubators(), getCellLines()]);
+      setIncubators(incs);
+      setCellLines(lines);
+
+      const currentSelection = useAppStore.getState().selectedIncubatorId;
+      const requestedIncubatorId = preferredIncubatorId ?? currentSelection;
+      const activeIncubatorId =
+        requestedIncubatorId && incs.some((inc) => inc.id === requestedIncubatorId)
+          ? requestedIncubatorId
+          : incs[0]?.id || null;
+
+      useAppStore.setState({
+        selectedIncubatorId: activeIncubatorId,
+        selectedFlaskId: null,
+      });
+
+      if (activeIncubatorId) {
+        const flaskData = await getFlasks(activeIncubatorId);
+        setFlasks(flaskData);
+      } else {
+        setFlasks([]);
+      }
+    } catch (error) {
+      console.error("Failed to load data:", error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const reloadFlasksForIncubator = useCallback(async (incubatorId: string | null) => {
+    if (!incubatorId) {
+      setFlasks([]);
+      return;
+    }
+    try {
+      const flaskData = await getFlasks(incubatorId);
+      setFlasks(flaskData);
+    } catch (error) {
+      console.error("Failed to load flasks:", error);
+    }
+  }, []);
+
+  const handleExportCsv = useCallback(async () => {
+    try {
+      const csvContent = await exportToCSV();
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `cell-culture-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Failed to export CSV:", error);
+      alert("Failed to export CSV");
+    }
+  }, []);
+
+  const handleCellLineManagerComplete = useCallback(async () => {
+    setShowCellLineManager(false);
+    await reloadAllData(useAppStore.getState().selectedIncubatorId);
+  }, [reloadAllData]);
+
   // Load initial data
   useEffect(() => {
-    async function loadData() {
-      try {
-        const [incs, lines] = await Promise.all([
-          getIncubators(),
-          getCellLines(),
-        ]);
-        setIncubators(incs);
-        setCellLines(lines);
-
-        // Select first incubator by default
-        if (incs.length > 0) {
-          const flasksData = await getFlasks(incs[0].id);
-          setFlasks(flasksData);
-          useAppStore.setState({ selectedIncubatorId: incs[0].id });
-        }
-      } catch (error) {
-        console.error("Failed to load data:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadData();
-  }, []);
+    reloadAllData();
+  }, [reloadAllData]);
 
   // Load flasks when incubator changes
   useEffect(() => {
     if (selectedIncubatorId) {
-      getFlasks(selectedIncubatorId).then(setFlasks);
+      reloadFlasksForIncubator(selectedIncubatorId);
     }
-  }, [selectedIncubatorId]);
+  }, [reloadFlasksForIncubator, selectedIncubatorId]);
 
   if (loading) {
     return (
@@ -61,7 +111,7 @@ export default function App() {
   }
 
   if (cellLines.length === 0) {
-    return <CellLineManager isSetup onComplete={() => setShowCellLineManager(false)} />;
+    return <CellLineManager isSetup onComplete={handleCellLineManagerComplete} />;
   }
 
   return (
@@ -69,6 +119,12 @@ export default function App() {
       <div className="flex items-center justify-between px-4 py-3 bg-white border-b">
         <h1 className="text-lg font-semibold">Cell Culture Tracker</h1>
         <div className="flex items-center gap-4">
+          <button
+            onClick={handleExportCsv}
+            className="text-sm text-gray-700 hover:text-gray-900 font-medium"
+          >
+            Export CSV
+          </button>
           <button
             onClick={() => setShowCellLineManager(true)}
             className="text-sm text-blue-600 hover:text-blue-700 font-medium"
@@ -90,7 +146,7 @@ export default function App() {
           <IncubatorTabs 
             incubators={incubators}
             onIncubatorAdded={(newIncubator) => {
-              setIncubators([...incubators, newIncubator]);
+              setIncubators((prev) => [...prev, newIncubator]);
               useAppStore.setState({ selectedIncubatorId: newIncubator.id });
             }}
           />
@@ -100,26 +156,24 @@ export default function App() {
               cellLines={cellLines}
               incubatorId={selectedIncubatorId}
               onFlaskAdded={(newFlask) => {
-                setFlasks([...flasks, newFlask]);
+                setFlasks((prev) => [...prev, newFlask]);
               }}
               onFlaskDeleted={() => {
-                // Reload flasks after deletion
-                getFlasks(selectedIncubatorId).then(setFlasks);
+                reloadFlasksForIncubator(selectedIncubatorId);
               }}
             />
           )}
         </div>
 
-        {selectedFlaskId && (
+        {selectedFlask && (
           <FlaskDetailsPanel 
-            flask={flasks.find((f) => f.id === selectedFlaskId)!}
+            flask={selectedFlask}
+            cellLine={cellLines.find((line) => line.id === selectedFlask.cellLineId) || null}
             onFlaskUpdated={() => {
-              // Reload flasks after passage or measurement
-              getFlasks(selectedIncubatorId).then(setFlasks);
+              reloadFlasksForIncubator(selectedIncubatorId);
             }}
             onFlaskDeleted={() => {
-              // Reload flasks after deletion
-              getFlasks(selectedIncubatorId).then(setFlasks);
+              reloadFlasksForIncubator(selectedIncubatorId);
             }}
           />
         )}
@@ -127,7 +181,7 @@ export default function App() {
 
       {showCellLineManager && (
         <CellLineManager
-          onComplete={() => setShowCellLineManager(false)}
+          onComplete={handleCellLineManagerComplete}
         />
       )}
     </div>

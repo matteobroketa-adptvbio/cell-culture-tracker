@@ -1,18 +1,41 @@
-import { useState, useMemo, useEffect } from "react";
-import { Flask, CellLine, FlaskPassageHistory, FlaskMeasurement } from "../types";
+import { useEffect, useMemo, useState } from "react";
+import { CellLine, Flask, FlaskMeasurement, FlaskPassageHistory } from "../types";
 import { useAppStore } from "../lib/store";
-import { addMeasurement, passageFlask, getPassageHistory, deleteFlask, getMeasurements, getCellLines } from "../lib/api";
-import { formatScientific, formatNumberWithCommas, parseFormattedNumber } from "../lib/formatting";
-import { getCurrentDensity, getFlaskStatus, calculateTheoreticalGrowth } from "../lib/calculations";
+import {
+  addMeasurement,
+  deleteFlask,
+  deleteMeasurement,
+  editMeasurement,
+  editPassage,
+  getMeasurements,
+  getPassageHistory,
+  passageFlask,
+} from "../lib/api";
+import {
+  formatNumberWithCommas,
+  formatScientific,
+  parseFormattedNumber,
+} from "../lib/formatting";
+import {
+  calculateTheoreticalGrowth,
+  getCurrentDensity,
+  getFlaskStatus,
+} from "../lib/calculations";
 import GrowthChart from "./GrowthChart";
 
 interface FlaskDetailsPanelProps {
   flask: Flask;
+  cellLine: CellLine | null;
   onFlaskUpdated?: () => void;
   onFlaskDeleted?: () => void;
 }
 
-export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDeleted }: FlaskDetailsPanelProps) {
+export default function FlaskDetailsPanel({
+  flask,
+  cellLine,
+  onFlaskUpdated,
+  onFlaskDeleted,
+}: FlaskDetailsPanelProps) {
   const setSelectedFlask = useAppStore((s) => s.setSelectedFlask);
   const [showMeasurementDialog, setShowMeasurementDialog] = useState(false);
   const [showPassageDialog, setShowPassageDialog] = useState(false);
@@ -20,72 +43,34 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
   const [showChart, setShowChart] = useState(false);
   const [measurements, setMeasurements] = useState<FlaskMeasurement[]>([]);
   const [passages, setPassages] = useState<FlaskPassageHistory[]>([]);
-  const [cellLines, setCellLines] = useState<CellLine[]>([]);
+  const [activeMeasurement, setActiveMeasurement] = useState<FlaskMeasurement | null>(null);
+  const [activePassage, setActivePassage] = useState<FlaskPassageHistory | null>(null);
 
   // Measurement form state
   const [measuredDensityDisplay, setMeasuredDensityDisplay] = useState("");
   const [measurementVolume, setMeasurementVolume] = useState(flask.volume.toString());
   const [measurementNotes, setMeasurementNotes] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmittingMeasurement, setIsSubmittingMeasurement] = useState(false);
 
   // Passage form state
   const [dilutionFactor, setDilutionFactor] = useState(3);
   const [passageVolume, setPassageVolume] = useState(flask.volume.toString());
+  const [isSubmittingPassage, setIsSubmittingPassage] = useState(false);
 
-  // Fetch cell lines on mount
-  useEffect(() => {
-    getCellLines().then(setCellLines);
-  }, []);
-
-  // Get the cell line for this flask
-  const cellLine = useMemo(() => cellLines.find((cl) => cl.id === flask.cellLineId), [cellLines, flask.cellLineId]);
-
-  // Calculate current values whenever measurements/passages change
-  const { currentDensity, currentCellCount, currentPassageNumber, status } = useMemo(() => {
-    if (!cellLine || !measurements || !passages) return { currentDensity: 0, currentCellCount: 0, currentPassageNumber: flask.passageNumber, status: "healthy" };
-
-    const now = new Date();
-    const density = getCurrentDensity(cellLine, passages, measurements, now);
-    const cellCount = density * flask.volume;
-    const latestPassage = passages.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
-    const passageNum = latestPassage ? latestPassage.passageNumber : flask.passageNumber;
-    const flaskStatus = getFlaskStatus(density, cellLine);
-
-    return {
-      currentDensity: density,
-      currentCellCount: cellCount,
-      currentPassageNumber: passageNum,
-      status: flaskStatus,
-    };
-  }, [cellLine, measurements, passages, flask.passageNumber, flask.volume]);
-
-  // Calculate growth trajectory data for chart
-  const growthData = useMemo(() => {
-    if (!cellLine || !measurements || measurements.length === 0) {
-      // If no measurements, generate theoretical trajectory from creation
-      const now = new Date();
-      const flaskCreatedTime = new Date(flask.createdAt);
-      return calculateTheoreticalGrowth(
-        cellLine!,
-        flaskCreatedTime,
-        flask.initialCellDensity,
-        now,
-        []
-      );
-    }
-
-    // Use measured data as reset points
-    const now = new Date();
-    const flaskCreatedTime = new Date(flask.createdAt);
-
-    return calculateTheoreticalGrowth(
-      cellLine,
-      flaskCreatedTime,
-      flask.initialCellDensity,
-      now,
+  const sortedMeasurements = useMemo(
+    () =>
       measurements
-    );
-  }, [cellLine, flask, measurements]);
+        .slice()
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()),
+    [measurements],
+  );
+  const sortedPassages = useMemo(
+    () =>
+      passages
+        .slice()
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()),
+    [passages],
+  );
 
   const loadHistory = async () => {
     const [meas, pass] = await Promise.all([
@@ -96,53 +81,189 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
     setPassages(pass || []);
   };
 
-  const handleRecordMeasurement = async () => {
+  useEffect(() => {
+    loadHistory().catch((error) => {
+      console.error("Failed to load flask history:", error);
+    });
+    setMeasurementVolume(flask.volume.toString());
+    setPassageVolume(flask.volume.toString());
+  }, [flask.id, flask.volume]);
+
+  const {
+    currentDensity,
+    currentCellCount,
+    currentPassageNumber,
+    status,
+  }: {
+    currentDensity: number;
+    currentCellCount: number;
+    currentPassageNumber: number;
+    status: "healthy" | "ready" | "overconfluent";
+  } = useMemo(() => {
+    if (!cellLine) {
+      return {
+        currentDensity: flask.initialCellDensity,
+        currentCellCount: flask.initialCellCount,
+        currentPassageNumber: flask.passageNumber,
+        status: "healthy",
+      };
+    }
+
+    const now = new Date();
+    const density = getCurrentDensity(
+      cellLine,
+      sortedPassages,
+      sortedMeasurements,
+      now,
+      flask.initialCellDensity,
+      new Date(flask.createdAt),
+    );
+    const cellCount = density * flask.volume;
+    const latestPassage = sortedPassages[sortedPassages.length - 1];
+    const passageNum = latestPassage ? latestPassage.passageNumber : flask.passageNumber;
+    const flaskStatus = getFlaskStatus(density, cellLine);
+
+    return {
+      currentDensity: density,
+      currentCellCount: cellCount,
+      currentPassageNumber: passageNum,
+      status: flaskStatus,
+    };
+  }, [
+    cellLine,
+    flask.createdAt,
+    flask.initialCellCount,
+    flask.initialCellDensity,
+    flask.passageNumber,
+    flask.volume,
+    sortedMeasurements,
+    sortedPassages,
+  ]);
+
+  const growthData = useMemo(() => {
+    if (!cellLine) {
+      return [];
+    }
+
+    return calculateTheoreticalGrowth(
+      cellLine,
+      new Date(flask.createdAt),
+      flask.initialCellDensity,
+      new Date(),
+      sortedMeasurements,
+    );
+  }, [cellLine, flask.createdAt, flask.initialCellDensity, sortedMeasurements]);
+
+  const openMeasurementDialog = (measurement?: FlaskMeasurement) => {
+    if (measurement) {
+      setActiveMeasurement(measurement);
+      setMeasuredDensityDisplay(formatNumberWithCommas(Math.round(measurement.measuredCellDensity)));
+      setMeasurementVolume(String(measurement.volume));
+      setMeasurementNotes(measurement.notes || "");
+    } else {
+      setActiveMeasurement(null);
+      setMeasuredDensityDisplay("");
+      setMeasurementVolume(String(flask.volume));
+      setMeasurementNotes("");
+    }
+    setShowMeasurementDialog(true);
+  };
+
+  const openPassageDialog = (passage?: FlaskPassageHistory) => {
+    if (passage) {
+      setActivePassage(passage);
+      setDilutionFactor(passage.dilutionFactor);
+      setPassageVolume(String(passage.volume));
+    } else {
+      setActivePassage(null);
+      setDilutionFactor(3);
+      setPassageVolume(String(flask.volume));
+    }
+    setShowPassageDialog(true);
+  };
+
+  const handleMeasurementSubmit = async () => {
     if (!measuredDensityDisplay) {
       alert("Please enter a cell density");
       return;
     }
-
-    try {
-      setIsSubmitting(true);
-      const measuredDensity = parseFormattedNumber(measuredDensityDisplay);
-      await addMeasurement(
-        flask.id,
-        measuredDensity,
-        parseFloat(measurementVolume),
-        measurementNotes
-      );
-      alert("Measurement recorded successfully");
-      setShowMeasurementDialog(false);
-      setMeasuredDensityDisplay("");
-      setMeasurementNotes("");
-      await loadHistory();
-      if (onFlaskUpdated) onFlaskUpdated();
-    } catch (error) {
-      console.error("Failed to record measurement:", error);
-      alert("Failed to record measurement");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handlePassageFlask = async () => {
-    if (dilutionFactor <= 0) {
-      alert("Dilution factor must be greater than 0");
+    const parsedVolume = parseFloat(measurementVolume);
+    if (!Number.isFinite(parsedVolume) || parsedVolume <= 0) {
+      alert("Volume must be greater than 0");
       return;
     }
 
     try {
-      setIsSubmitting(true);
-      await passageFlask(flask.id, dilutionFactor, parseFloat(passageVolume));
-      alert("Flask passaged successfully");
+      setIsSubmittingMeasurement(true);
+      const measuredDensity = parseFormattedNumber(measuredDensityDisplay);
+
+      if (activeMeasurement) {
+        await editMeasurement(
+          activeMeasurement.id,
+          measuredDensity,
+          parsedVolume,
+          measurementNotes.trim() || undefined,
+        );
+      } else {
+        await addMeasurement(
+          flask.id,
+          measuredDensity,
+          parsedVolume,
+          measurementNotes.trim() || undefined,
+        );
+      }
+
+      setShowMeasurementDialog(false);
+      await loadHistory();
+      onFlaskUpdated?.();
+    } catch (error) {
+      console.error("Failed to save measurement:", error);
+      alert("Failed to save measurement");
+    } finally {
+      setIsSubmittingMeasurement(false);
+    }
+  };
+
+  const handleDeleteMeasurement = async (id: string) => {
+    if (!window.confirm("Delete this measurement?")) {
+      return;
+    }
+    try {
+      await deleteMeasurement(id);
+      await loadHistory();
+      onFlaskUpdated?.();
+    } catch (error) {
+      console.error("Failed to delete measurement:", error);
+      alert("Failed to delete measurement");
+    }
+  };
+
+  const handlePassageSubmit = async () => {
+    if (!Number.isFinite(dilutionFactor) || dilutionFactor <= 0) {
+      alert("Dilution factor must be greater than 0");
+      return;
+    }
+    const parsedVolume = parseFloat(passageVolume);
+    if (!Number.isFinite(parsedVolume) || parsedVolume <= 0) {
+      alert("Volume must be greater than 0");
+      return;
+    }
+
+    try {
+      setIsSubmittingPassage(true);
+      if (activePassage) {
+        await editPassage(activePassage.id, dilutionFactor, parsedVolume);
+      } else {
+        await passageFlask(flask.id, dilutionFactor, parsedVolume);
+      }
       setShowPassageDialog(false);
       await loadHistory();
-      if (onFlaskUpdated) onFlaskUpdated();
+      onFlaskUpdated?.();
     } catch (error) {
-      console.error("Failed to passage flask:", error);
-      alert("Failed to passage flask");
+      console.error("Failed to save passage:", error);
+      alert("Failed to save passage");
     } finally {
-      setIsSubmitting(false);
+      setIsSubmittingPassage(false);
     }
   };
 
@@ -154,18 +275,11 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
     try {
       await deleteFlask(flask.id);
       setSelectedFlask(null);
-      if (onFlaskDeleted) onFlaskDeleted();
+      onFlaskDeleted?.();
     } catch (error) {
       console.error("Failed to delete flask:", error);
       alert("Failed to delete flask");
     }
-  };
-
-  const handleShowHistory = async () => {
-    if (!showHistory) {
-      await loadHistory();
-    }
-    setShowHistory(!showHistory);
   };
 
   return (
@@ -179,12 +293,26 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
               className="text-gray-400 hover:text-gray-600 text-xl"
               title="Close panel"
             >
-              ✕
+              x
             </button>
           </div>
 
+          {!cellLine && (
+            <div className="p-3 mb-4 rounded border border-red-300 bg-red-50 text-sm text-red-700">
+              Cell line record is missing for this flask.
+            </div>
+          )}
+
           <div className="space-y-4">
-            <div className={`p-3 rounded ${status === "healthy" ? "bg-green-50 border-green-200" : status === "ready" ? "bg-yellow-50 border-yellow-200" : "bg-red-50 border-red-200"} border`}>
+            <div
+              className={`p-3 rounded ${
+                status === "healthy"
+                  ? "bg-green-50 border-green-200"
+                  : status === "ready"
+                    ? "bg-yellow-50 border-yellow-200"
+                    : "bg-red-50 border-red-200"
+              } border`}
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <label className="block text-sm font-medium text-gray-600 mb-1">
@@ -192,64 +320,75 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
                   </label>
                   <div className="text-2xl font-bold">{currentPassageNumber}</div>
                 </div>
-                <div className={`px-3 py-1 rounded text-white text-xs font-semibold ${status === "healthy" ? "bg-green-600" : status === "ready" ? "bg-yellow-600" : "bg-red-600"}`}>
-                  {status === "healthy" ? "Healthy" : status === "ready" ? "Ready" : "Overconfluent"}
+                <div
+                  className={`px-3 py-1 rounded text-white text-xs font-semibold ${
+                    status === "healthy"
+                      ? "bg-green-600"
+                      : status === "ready"
+                        ? "bg-yellow-600"
+                        : "bg-red-600"
+                  }`}
+                >
+                  {status === "healthy"
+                    ? "Healthy"
+                    : status === "ready"
+                      ? "Ready"
+                      : "Overconfluent"}
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">
-                Volume
-              </label>
-              <div>{flask.volume}mL</div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Volume</label>
+              <div>{flask.volume} mL</div>
             </div>
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded">
               <label className="block text-sm font-medium text-gray-600 mb-1">
                 Current Cell Count
               </label>
-              <div className="text-lg font-bold text-blue-700">{formatScientific(currentCellCount)} cells</div>
+              <div className="text-lg font-bold text-blue-700">
+                {formatScientific(currentCellCount)} cells
+              </div>
             </div>
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded">
               <label className="block text-sm font-medium text-gray-600 mb-1">
                 Current Cell Density
               </label>
-              <div className="text-lg font-bold text-blue-700">{formatScientific(currentDensity)} cells/mL</div>
+              <div className="text-lg font-bold text-blue-700">
+                {formatScientific(currentDensity)} cells/mL
+              </div>
             </div>
 
             <div className="pt-2 border-t text-xs text-gray-500">
               <div>Initial: {formatScientific(flask.initialCellCount)} cells</div>
-              <div>Created: {new Date(flask.createdAt).toLocaleDateString()}</div>
+              <div>Created: {new Date(flask.createdAt).toLocaleString()}</div>
             </div>
 
             <div className="pt-4 border-t">
               <h3 className="font-semibold mb-3">Actions</h3>
               <div className="space-y-2">
                 <button
-                  onClick={() => setShowMeasurementDialog(true)}
+                  onClick={() => openMeasurementDialog()}
                   className="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
                 >
                   Record Measurement
                 </button>
                 <button
-                  onClick={() => setShowPassageDialog(true)}
+                  onClick={() => openPassageDialog()}
                   className="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition-colors"
                 >
                   Passage Flask
                 </button>
                 <button
-                  onClick={() => {
-                    setShowChart(!showChart);
-                    if (!showChart) loadHistory();
-                  }}
+                  onClick={() => setShowChart((prev) => !prev)}
                   className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
                 >
                   {showChart ? "Hide Chart" : "View Growth Chart"}
                 </button>
                 <button
-                  onClick={handleShowHistory}
+                  onClick={() => setShowHistory((prev) => !prev)}
                   className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
                 >
                   {showHistory ? "Hide History" : "View History"}
@@ -266,19 +405,25 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
             {showChart && (
               <div className="pt-4 border-t">
                 <h3 className="font-semibold mb-3">Growth Trajectory</h3>
-                {cellLine && (
+                {cellLine ? (
                   <>
                     <GrowthChart
                       growthData={growthData}
-                      measurements={measurements}
+                      measurements={sortedMeasurements}
                       maxDensity={cellLine.maxDensity}
-                      yellowThreshold={(cellLine.yellorAlertThreshold / 100) * cellLine.maxDensity}
+                      yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
                       redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
                     />
                     <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-gray-50 p-2 rounded">
                       <div className="flex justify-between">
                         <span>Time Elapsed:</span>
-                        <span>{Math.round((new Date().getTime() - new Date(flask.createdAt).getTime()) / (1000 * 60 * 60))}h</span>
+                        <span>
+                          {Math.round(
+                            (new Date().getTime() - new Date(flask.createdAt).getTime()) /
+                              (1000 * 60 * 60),
+                          )}
+                          h
+                        </span>
                       </div>
                       <div className="flex justify-between">
                         <span>Initial:</span>
@@ -290,45 +435,81 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
                       </div>
                     </div>
                   </>
+                ) : (
+                  <p className="text-sm text-gray-500">Growth chart unavailable without cell line metadata.</p>
                 )}
               </div>
             )}
 
             {showHistory && (
-              <div className="pt-4 border-t max-h-64 overflow-y-auto">
+              <div className="pt-4 border-t max-h-72 overflow-y-auto">
                 <h3 className="font-semibold mb-2">History</h3>
-                
-                {measurements.length > 0 && (
+
+                {sortedMeasurements.length > 0 && (
                   <div className="mb-4">
                     <h4 className="text-sm font-medium text-gray-700 mb-2">Measurements</h4>
                     <div className="space-y-2 text-xs">
-                      {measurements.map((m) => (
-                        <div key={m.id} className="bg-gray-50 p-2 rounded">
-                          <div>{formatScientific(m.measuredCellDensity)} cells/mL</div>
-                          <div className="text-gray-500">{new Date(m.createdAt).toLocaleDateString()}</div>
-                          {m.notes && <div className="text-gray-600 italic">{m.notes}</div>}
+                      {sortedMeasurements.map((measurement) => (
+                        <div key={measurement.id} className="bg-gray-50 p-2 rounded">
+                          <div>{formatScientific(measurement.measuredCellDensity)} cells/mL</div>
+                          <div className="text-gray-500">
+                            {new Date(measurement.timestamp).toLocaleString()}
+                          </div>
+                          {measurement.notes && (
+                            <div className="text-gray-600 italic">{measurement.notes}</div>
+                          )}
+                          <div className="mt-2 flex gap-2">
+                            <button
+                              onClick={() => openMeasurementDialog(measurement)}
+                              className="px-2 py-1 border rounded hover:bg-gray-100"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleDeleteMeasurement(measurement.id)}
+                              className="px-2 py-1 border border-red-300 text-red-700 rounded hover:bg-red-50"
+                            >
+                              Delete
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
 
-                {passages.length > 0 && (
+                {sortedPassages.length > 0 && (
                   <div>
                     <h4 className="text-sm font-medium text-gray-700 mb-2">Passages</h4>
                     <div className="space-y-2 text-xs">
-                      {passages.map((p) => (
-                        <div key={p.id} className="bg-gray-50 p-2 rounded">
-                          <div>Dilution: 1:{p.dilutionFactor} • Volume: {p.volume}mL</div>
-                          <div className="text-gray-500">{new Date(p.passageDate).toLocaleDateString()}</div>
+                      {sortedPassages.map((passage) => (
+                        <div key={passage.id} className="bg-gray-50 p-2 rounded">
+                          <div>
+                            Passage {passage.passageNumber} • Dilution 1:{passage.dilutionFactor}
+                          </div>
+                          <div>
+                            Density: {formatScientific(passage.cellDensityAtPassage)} cells/mL
+                          </div>
+                          <div>Volume: {passage.volume} mL</div>
+                          <div className="text-gray-500">
+                            {new Date(passage.timestamp).toLocaleString()}
+                          </div>
+                          <div className="mt-2">
+                            <button
+                              onClick={() => openPassageDialog(passage)}
+                              className="px-2 py-1 border rounded hover:bg-gray-100"
+                            >
+                              Edit
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
 
-                {measurements.length === 0 && passages.length === 0 && (
-                  <p className="text-sm text-gray-500">No measurements or passages yet</p>
+                {sortedMeasurements.length === 0 && sortedPassages.length === 0 && (
+                  <p className="text-sm text-gray-500">No measurements or passages yet.</p>
                 )}
               </div>
             )}
@@ -336,28 +517,25 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
         </div>
       </div>
 
-      {/* Measurement Dialog */}
       {showMeasurementDialog && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-sm w-full mx-4">
-            <h3 className="text-lg font-semibold mb-4">Record Measurement</h3>
+            <h3 className="text-lg font-semibold mb-4">
+              {activeMeasurement ? "Edit Measurement" : "Record Measurement"}
+            </h3>
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1">
-                  Cell Density (cells/mL)
-                </label>
+                <label className="block text-sm font-medium mb-1">Cell Density (cells/mL)</label>
                 <input
                   type="text"
                   placeholder="e.g., 1,500,000"
                   value={measuredDensityDisplay}
                   onChange={(e) => {
                     const numericOnly = e.target.value.replace(/[^\d]/g, "");
-                    if (numericOnly) {
-                      setMeasuredDensityDisplay(formatNumberWithCommas(parseInt(numericOnly, 10)));
-                    } else {
-                      setMeasuredDensityDisplay("");
-                    }
+                    setMeasuredDensityDisplay(
+                      numericOnly ? formatNumberWithCommas(parseInt(numericOnly, 10)) : "",
+                    );
                   }}
                   className="w-full px-3 py-2 border rounded font-mono"
                 />
@@ -392,11 +570,11 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
                   Cancel
                 </button>
                 <button
-                  onClick={handleRecordMeasurement}
-                  disabled={isSubmitting}
+                  onClick={handleMeasurementSubmit}
+                  disabled={isSubmittingMeasurement}
                   className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {isSubmitting ? "Recording..." : "Record"}
+                  {isSubmittingMeasurement ? "Saving..." : activeMeasurement ? "Save" : "Record"}
                 </button>
               </div>
             </div>
@@ -404,11 +582,12 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
         </div>
       )}
 
-      {/* Passage Dialog */}
       {showPassageDialog && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-sm w-full mx-4">
-            <h3 className="text-lg font-semibold mb-4">Passage Flask</h3>
+            <h3 className="text-lg font-semibold mb-4">
+              {activePassage ? "Edit Passage" : "Passage Flask"}
+            </h3>
 
             <div className="space-y-4">
               <div>
@@ -420,13 +599,15 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
                   onChange={(e) => setDilutionFactor(parseFloat(e.target.value))}
                   className="w-full px-3 py-2 border rounded"
                 />
-                <p className="text-xs text-gray-500 mt-1">
-                  New density: {formatScientific(flask.initialCellDensity / dilutionFactor)} cells/mL
-                </p>
+                {dilutionFactor > 0 && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    New density: {formatScientific(currentDensity / dilutionFactor)} cells/mL
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">New Volume (mL)</label>
+                <label className="block text-sm font-medium mb-1">Volume (mL)</label>
                 <input
                   type="number"
                   value={passageVolume}
@@ -443,11 +624,11 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
                   Cancel
                 </button>
                 <button
-                  onClick={handlePassageFlask}
-                  disabled={isSubmitting}
+                  onClick={handlePassageSubmit}
+                  disabled={isSubmittingPassage}
                   className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
                 >
-                  {isSubmitting ? "Passaging..." : "Passage"}
+                  {isSubmittingPassage ? "Saving..." : activePassage ? "Save" : "Passage"}
                 </button>
               </div>
             </div>
@@ -457,3 +638,4 @@ export default function FlaskDetailsPanel({ flask, onFlaskUpdated, onFlaskDelete
     </>
   );
 }
+

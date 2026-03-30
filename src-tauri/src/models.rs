@@ -1,8 +1,9 @@
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Incubator {
   pub id: String,
   pub name: String,
@@ -24,18 +25,28 @@ impl Incubator {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Flask {
   pub id: String,
   pub incubator_id: String,
   pub cell_line_id: String,
   pub passage_number: i32,
   pub volume: f64,
+  pub initial_cell_density: f64,
+  pub initial_cell_count: f64,
   pub created_at: String,
   pub updated_at: String,
 }
 
 impl Flask {
-  pub fn new(incubator_id: String, cell_line_id: String, passage_number: i32, volume: f64) -> Self {
+  pub fn new(
+    incubator_id: String,
+    cell_line_id: String,
+    passage_number: i32,
+    volume: f64,
+    initial_cell_density: f64,
+    initial_cell_count: f64,
+  ) -> Self {
     let now = Utc::now().to_rfc3339();
     Self {
       id: Uuid::new_v4().to_string(),
@@ -43,6 +54,8 @@ impl Flask {
       cell_line_id,
       passage_number,
       volume,
+      initial_cell_density,
+      initial_cell_count,
       created_at: now.clone(),
       updated_at: now,
     }
@@ -50,6 +63,7 @@ impl Flask {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CellLine {
   pub id: String,
   pub name: String,
@@ -81,6 +95,7 @@ impl CellLine {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FlaskMeasurement {
   pub id: String,
   pub flask_id: String,
@@ -109,6 +124,7 @@ impl FlaskMeasurement {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FlaskPassageHistory {
   pub id: String,
   pub flask_id: String,

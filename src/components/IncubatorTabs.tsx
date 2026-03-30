@@ -22,6 +22,10 @@ export default function IncubatorTabs({ incubators, onIncubatorAdded }: Incubato
       alert("Please enter an incubator name");
       return;
     }
+    if (!Number.isFinite(newTemp)) {
+      alert("Please enter a valid temperature");
+      return;
+    }
 
     try {
       setIsCreating(true);

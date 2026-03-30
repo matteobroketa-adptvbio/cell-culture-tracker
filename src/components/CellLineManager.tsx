@@ -41,9 +41,32 @@ export default function CellLineManager({
       useCustomDoubling && customDoublingTime
         ? parseFloat(customDoublingTime)
         : doublingTime;
+    const parsedMaxDensity = parseFloat(maxDensity);
+    const parsedYellowAlert = parseFloat(yellowAlert);
+    const parsedRedAlert = parseFloat(redAlert);
 
     if (!finalDoublingTime || finalDoublingTime <= 0) {
       setError("Doubling time must be a positive number");
+      return;
+    }
+
+    if (!Number.isFinite(parsedMaxDensity) || parsedMaxDensity <= 0) {
+      setError("Max density must be a positive number");
+      return;
+    }
+
+    if (!Number.isFinite(parsedYellowAlert) || parsedYellowAlert < 0 || parsedYellowAlert > 200) {
+      setError("Yellow alert must be between 0 and 200");
+      return;
+    }
+
+    if (!Number.isFinite(parsedRedAlert) || parsedRedAlert < 0 || parsedRedAlert > 200) {
+      setError("Red alert must be between 0 and 200");
+      return;
+    }
+
+    if (parsedYellowAlert > parsedRedAlert) {
+      setError("Yellow alert cannot be greater than red alert");
       return;
     }
 
@@ -52,9 +75,9 @@ export default function CellLineManager({
       await createCellLine(
         name,
         finalDoublingTime,
-        parseFloat(maxDensity),
-        parseFloat(yellowAlert),
-        parseFloat(redAlert)
+        parsedMaxDensity,
+        parsedYellowAlert,
+        parsedRedAlert
       );
 
       // Reset form

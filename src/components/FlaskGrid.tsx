@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Flask, CellLine } from "../types";
 import { useAppStore } from "../lib/store";
 import { Plus } from "lucide-react";
@@ -31,6 +31,12 @@ export default function FlaskGrid({ flasks, cellLines, incubatorId, onFlaskAdded
   const [batchVolume, setBatchVolume] = useState(10);
   const [isBatchProcessing, setIsBatchProcessing] = useState(false);
 
+  useEffect(() => {
+    if (!selectedCellLineId && cellLines.length > 0) {
+      setSelectedCellLineId(cellLines[0].id);
+    }
+  }, [cellLines, selectedCellLineId]);
+
   const handleAddFlask = async () => {
     if (!selectedCellLineId) {
       alert("Please select a cell line");
@@ -46,6 +52,11 @@ export default function FlaskGrid({ flasks, cellLines, incubatorId, onFlaskAdded
 
     if (volume <= 0) {
       alert("Volume must be greater than 0");
+      return;
+    }
+
+    if (passageNumber < 0) {
+      alert("Passage number cannot be negative");
       return;
     }
 
@@ -101,6 +112,11 @@ export default function FlaskGrid({ flasks, cellLines, incubatorId, onFlaskAdded
       return;
     }
 
+    if (batchVolume <= 0) {
+      alert("Volume must be greater than 0");
+      return;
+    }
+
     try {
       setIsBatchProcessing(true);
       await batchPassageFlasks(
@@ -143,15 +159,22 @@ export default function FlaskGrid({ flasks, cellLines, incubatorId, onFlaskAdded
           </div>
         )}
         <div className="flask-grid">
-          {flasks.map((flask) => (
-            <FlaskItem
-              key={flask.id}
-              flask={flask}
-              cellLine={cellLines.find((cl) => cl.id === flask.cellLineId)!}
-              isSelected={selectedFlaskIds.has(flask.id)}
-              onToggleSelect={() => toggleFlaskSelection(flask.id)}
-            />
-          ))}
+          {flasks.map((flask) => {
+            const cellLine = cellLines.find((cl) => cl.id === flask.cellLineId);
+            if (!cellLine) {
+              return null;
+            }
+
+            return (
+              <FlaskItem
+                key={flask.id}
+                flask={flask}
+                cellLine={cellLine}
+                isSelected={selectedFlaskIds.has(flask.id)}
+                onToggleSelect={() => toggleFlaskSelection(flask.id)}
+              />
+            );
+          })}
 
           <button
             onClick={() => setShowAddDialog(true)}

@@ -39,7 +39,7 @@ export function calculateTheoreticalGrowth(
   let currentDensity = startDensity;
 
   // If measurements exist, use them as reset points
-  const sortedMeasurements = measurements?.sort(
+  const sortedMeasurements = measurements?.slice().sort(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
   ) || [];
 
@@ -61,7 +61,6 @@ export function calculateTheoreticalGrowth(
 
     // Calculate growth for next time step
     const doublingTime = getAdjustedDoublingTime(currentDensity, cellLine);
-    const growthRate = Math.log(2) / (doublingTime * 60 * 60 * 1000); // Convert to ms
     const timeStepHours = timeStepMs / (60 * 60 * 1000);
 
     // Exponential growth: N(t) = N0 * 2^(t/DT)
@@ -84,7 +83,7 @@ export function getFlaskStatus(
   cellLine: CellLine
 ): "healthy" | "ready" | "overconfluent" {
   const yellowThreshold =
-    (cellLine.yellorAlertThreshold / 100) * cellLine.maxDensity;
+    (cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity;
   const redThreshold =
     (cellLine.redAlertThreshold / 100) * cellLine.maxDensity;
 
@@ -104,7 +103,9 @@ export function getCurrentDensity(
   cellLine: CellLine,
   passages: FlaskPassageHistory[],
   measurements: FlaskMeasurement[],
-  asOfTime: Date
+  asOfTime: Date,
+  initialDensity: number,
+  initialTimestamp: Date
 ): number {
   // Find the most recent measurement or passage before asOfTime
   const relevantMeasurements = measurements.filter(
@@ -114,12 +115,12 @@ export function getCurrentDensity(
     (p) => new Date(p.timestamp) <= asOfTime
   );
 
-  let startTime: Date = new Date();
-  let startDensity: number = cellLine.maxDensity * 0.01; // Assume 1% of max for initial
+  let startTime: Date = new Date(initialTimestamp);
+  let startDensity: number = initialDensity;
 
   // Use most recent measurement
   if (relevantMeasurements.length > 0) {
-    const lastMeasurement = relevantMeasurements.sort(
+    const lastMeasurement = relevantMeasurements.slice().sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     )[0];
     startTime = new Date(lastMeasurement.timestamp);
@@ -127,7 +128,7 @@ export function getCurrentDensity(
   }
   // Fallback to last passage
   else if (relevantPassages.length > 0) {
-    const lastPassage = relevantPassages.sort(
+    const lastPassage = relevantPassages.slice().sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     )[0];
     startTime = new Date(lastPassage.timestamp);

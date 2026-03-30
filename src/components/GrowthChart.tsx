@@ -3,7 +3,7 @@ import { formatScientific } from "../lib/formatting";
 
 interface GrowthChartProps {
   growthData: { timestamp: Date; density: number }[];
-  measurements: { timestamp?: string; createdAt: string; measuredCellDensity: number }[];
+  measurements: { timestamp: string; measuredCellDensity: number }[];
   maxDensity: number;
   yellowThreshold: number;
   redThreshold: number;
@@ -26,7 +26,7 @@ export default function GrowthChart({
   // Add measurement points to chart
   const measurementMap = new Map<number, number>();
   measurements.forEach((m) => {
-    const timestamp = new Date(m.timestamp || m.createdAt).getTime();
+    const timestamp = new Date(m.timestamp).getTime();
     measurementMap.set(timestamp, m.measuredCellDensity);
   });
 
@@ -35,10 +35,6 @@ export default function GrowthChart({
     ...point,
     measured: measurementMap.has(point.time) ? measurementMap.get(point.time) : undefined,
   }));
-
-  // Add threshold lines as data
-  const yellowThreshold_ = yellowThreshold;
-  const redThreshold_ = redThreshold;
 
   return (
     <div className="w-full h-64 border border-gray-300 rounded bg-white p-2">
