@@ -102,6 +102,57 @@ This mode uses localStorage-backed mock APIs for fast UI iteration.
 npm run tauri:build
 ```
 
+## macOS Easy Install (Signed + Notarized DMG)
+
+The repo now includes a release workflow at:
+
+- `.github/workflows/release-macos.yml`
+
+It builds a universal macOS app and uploads a signed/notarized `.dmg` to GitHub Releases, which is the easiest install path for users (download DMG -> drag to `Applications`).
+
+### One-Time Maintainer Setup
+
+Add these GitHub repository secrets:
+
+- `APPLE_CERTIFICATE` (base64 of your Developer ID Application `.p12`)
+- `APPLE_CERTIFICATE_PASSWORD` (password used when exporting the `.p12`)
+- `APPLE_SIGNING_IDENTITY` (e.g. `Developer ID Application: Your Name (TEAMID)`)
+- `APPLE_ID` (Apple account email)
+- `APPLE_PASSWORD` (Apple app-specific password)
+- `APPLE_TEAM_ID` (10-character Apple Team ID)
+
+How to generate `APPLE_CERTIFICATE` on macOS:
+
+1. Export your **Developer ID Application** certificate from Keychain as a `.p12` file.
+2. Convert it to base64:
+
+```bash
+base64 -i developer-id-application.p12 | pbcopy
+```
+
+3. Paste clipboard value into the `APPLE_CERTIFICATE` GitHub secret.
+
+How to generate `APPLE_CERTIFICATE` on Windows PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("developer-id-application.p12"))
+```
+
+### Release Usage
+
+- Push a version tag like `v0.1.1`, or run `release-macos` manually and provide `release_tag`.
+- The workflow creates/updates that tag's GitHub Release and uploads the DMG artifact.
+
+Exact command sequence:
+
+```bash
+git add .github/workflows/release-macos.yml README.md
+git commit -m "ci: add macOS signed/notarized release workflow"
+git push origin main
+git tag v0.1.1
+git push origin v0.1.1
+```
+
 ## QA Commands
 
 ```bash

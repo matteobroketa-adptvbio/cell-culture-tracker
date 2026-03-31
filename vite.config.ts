@@ -13,6 +13,6 @@ export default defineConfig(async () => ({
     target: ["es2021", "chrome100"],
     minify: !process.env.TAURI_DEBUG && "esbuild",
     sourcemap: !!process.env.TAURI_DEBUG,
-    outDir: "../dist",
+    outDir: "dist",
   },
 }));
