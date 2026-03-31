@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "width": 1920,
+  "height": 1080,
+  "secondsPerSlide": 10,
+  "totalSeconds": 60,
+  "generatedAt": "2026-03-31T14:58:37.868Z",
+  "slides": [
+    {
+      "id": "01",
+      "title": "1) Start With Structure",
+      "subtitle": "Create an incubator and at least one cell line",
+      "file": "images/slide-01.svg"
+    },
+    {
+      "id": "02",
+      "title": "2) Add Your Vessel",
+      "subtitle": "Choose Flask or Plate and capture key metadata",
+      "file": "images/slide-02.svg"
+    },
+    {
+      "id": "03",
+      "title": "3) Record Operations",
+      "subtitle": "Capture measurements and passages with live updates",
+      "file": "images/slide-03.svg"
+    },
+    {
+      "id": "04",
+      "title": "4) Map Multi-Well Plates",
+      "subtitle": "Use the Plate Mapper to assign wells in bulk",
+      "file": "images/slide-04.svg"
+    },
+    {
+      "id": "05",
+      "title": "5) Organize The Grid",
+      "subtitle": "Keep flask cards focused, sortable, and actionable",
+      "file": "images/slide-05.svg"
+    },
+    {
+      "id": "06",
+      "title": "6) Stay Audit-Ready",
+      "subtitle": "Use reminders and export tools for handoff and compliance",
+      "file": "images/slide-06.svg"
+    }
+  ]
+}

@@ -10,7 +10,11 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "guide:images": "node scripts/generate-image-guide.mjs",
+    "guide:video": "node scripts/generate-video-guide.mjs",
+    "guide:all": "npm run guide:images && npm run guide:video",
+    "guide:live": "npm run build && node scripts/generate-live-guide.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",
@@ -28,6 +32,7 @@
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.0.0",
     "autoprefixer": "^10.4.0",
+    "playwright": "^1.58.2",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.3.0",
     "typescript": "^5.0.0",

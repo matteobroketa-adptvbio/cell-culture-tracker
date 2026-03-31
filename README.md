@@ -149,6 +149,52 @@ cargo check -p cell-culture-tracker
 npm run build
 ```
 
+## Automated 60s User Guide Assets
+
+Generate a lightweight image + video onboarding guide automatically:
+
+```bash
+npm run guide:images
+```
+
+Outputs:
+
+- `docs/user-guide/images/slide-01.svg` ... `slide-06.svg`
+- `docs/user-guide/USER_GUIDE_60S.md`
+- `docs/user-guide/slides.json`
+
+Then generate a 60-second `.webm` video from those slides:
+
+```bash
+npm install --save-dev playwright
+npx playwright install chromium
+npm run guide:video
+```
+
+Video output:
+
+- `docs/user-guide/video/cell-culture-tracker-guide-60s.webm`
+
+One-shot:
+
+```bash
+npm run guide:all
+```
+
+### Live App Walkthrough (Real UI + Cursor Automation)
+
+Generate a true walkthrough from the running app UI (not synthetic slides):
+
+```bash
+npm run guide:live
+```
+
+Outputs:
+
+- `docs/user-guide/live/images/*.png` (real screenshots from app interactions)
+- `docs/user-guide/live/video/cell-culture-tracker-live-guide-60s.webm`
+- `docs/user-guide/live/USER_GUIDE_60S_LIVE.md`
+
 ## UX Highlights
 
 - Search/filter/sort controls for flask triage
