@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "identifier": "com.cellculturetracker",
   "build": {
-    "beforeBuildCommand": "",
+    "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
