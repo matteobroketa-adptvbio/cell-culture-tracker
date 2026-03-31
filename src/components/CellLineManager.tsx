@@ -4,6 +4,7 @@ import {
   createCellLine,
   deleteCellLine,
   getCellLines,
+  openExternalUrl,
   updateCellLine,
 } from "../lib/api";
 
@@ -219,10 +220,14 @@ export default function CellLineManager({
     onComplete?.();
   };
 
-  const openCellLineHelp = (cellLineName: string) => {
+  const openCellLineHelp = async (cellLineName: string) => {
     const query = encodeURIComponent(`${cellLineName} cell line culture tips tricks`);
     const url = `https://www.google.com/search?q=${query}`;
-    window.open(url, "_blank", "noopener,noreferrer");
+    try {
+      await openExternalUrl(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to open help link");
+    }
   };
 
   return (
@@ -419,7 +424,7 @@ export default function CellLineManager({
                         Edit
                       </button>
                       <button
-                        onClick={() => openCellLineHelp(cellLine.name)}
+                        onClick={() => void openCellLineHelp(cellLine.name)}
                         className="px-2 py-1 text-xs border border-blue-300 text-blue-700 rounded hover:bg-blue-50"
                       >
                         Help

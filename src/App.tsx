@@ -21,6 +21,7 @@ import { Moon, Search, Sun } from "lucide-react";
 import "./App.css";
 
 const OPEN_ADD_FLASK_EVENT = "open-add-flask-dialog";
+const OPEN_ADD_INCUBATOR_EVENT = "open-add-incubator-dialog";
 const FOCUS_FLASK_SEARCH_EVENT = "focus-flask-search";
 const REMINDERS_STORAGE_KEY = "interventionRemindersV1";
 const NOTIFICATIONS_STORAGE_KEY = "scheduledNotificationsEnabled";
@@ -392,6 +393,12 @@ export default function App() {
 
   const commandActions = useMemo<CommandAction[]>(() => {
     const actions: CommandAction[] = [
+      {
+        id: "new-incubator",
+        label: "New Incubator",
+        keywords: ["add", "create", "incubator", "temperature", "location"],
+        run: () => window.dispatchEvent(new Event(OPEN_ADD_INCUBATOR_EVENT)),
+      },
       {
         id: "new-flask",
         label: "New Vessel",
@@ -775,8 +782,28 @@ export default function App() {
               setIncubators((prev) => [...prev, newIncubator]);
               useAppStore.setState({ selectedIncubatorId: newIncubator.id });
             }}
+            onIncubatorDeleted={() => {
+              void reloadAllData();
+              setFlaskRefreshKey((prev) => prev + 1);
+            }}
           />
-          {selectedIncubatorId && (
+          {incubators.length === 0 && (
+            <div className="flex-1 flex items-center justify-center bg-gray-50 border-t">
+              <div className="max-w-md mx-6 bg-white border rounded-lg p-6 text-center">
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">Set Up Your First Incubator</h3>
+                <p className="text-sm text-gray-600 mb-4">
+                  Begin by creating an incubator location so flasks and plates can be tracked.
+                </p>
+                <button
+                  onClick={() => window.dispatchEvent(new Event(OPEN_ADD_INCUBATOR_EVENT))}
+                  className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+                >
+                  Create First Incubator
+                </button>
+              </div>
+            </div>
+          )}
+          {incubators.length > 0 && selectedIncubatorId && (
             <FlaskGrid 
               flasks={flasks} 
               plates={plates}
@@ -801,6 +828,11 @@ export default function App() {
                 reloadVesselsForIncubator(selectedIncubatorId);
               }}
             />
+          )}
+          {incubators.length > 0 && !selectedIncubatorId && (
+            <div className="flex-1 flex items-center justify-center bg-gray-50 border-t">
+              <p className="text-sm text-gray-600">Select an incubator to continue.</p>
+            </div>
           )}
         </div>
 

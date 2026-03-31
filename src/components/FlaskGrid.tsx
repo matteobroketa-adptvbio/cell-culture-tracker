@@ -1410,10 +1410,12 @@ export default function FlaskGrid({
       <div
         key={flask.id}
         draggable={sortMode === "manual"}
-        onDragStart={() => {
+        onDragStart={(event) => {
           if (sortMode !== "manual") {
             return;
           }
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", flask.id);
           handleDragStart(flask.id, groupId);
         }}
         onDragOver={(event) => {
@@ -1422,6 +1424,7 @@ export default function FlaskGrid({
           }
           event.preventDefault();
           event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
           setDragOverKey(overKey);
           previewReorder(flask.id, groupId);
         }}
@@ -1897,8 +1900,9 @@ export default function FlaskGrid({
       )}
 
       {showAddDialog && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-40">
-          <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-40 overflow-y-auto">
+          <div className="min-h-full flex items-start justify-center p-4">
+            <div className="bg-white rounded-lg p-6 max-w-md w-full mx-auto my-4 max-h-[92vh] overflow-y-auto">
             <h3 className="text-lg font-semibold mb-4">New Vessel</h3>
 
             <div className="space-y-4">
@@ -2143,6 +2147,7 @@ export default function FlaskGrid({
                   {isCreating ? "Creating..." : `Create ${newVesselType === "flask" ? "Flask" : "Plate"}`}
                 </button>
               </div>
+            </div>
             </div>
           </div>
         </div>

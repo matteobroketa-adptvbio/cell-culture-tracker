@@ -32,34 +32,6 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function formatRelativeTime(timestamp: string, nowMs: number): string {
-  const parsed = new Date(timestamp).getTime();
-  if (!Number.isFinite(parsed)) {
-    return "unknown";
-  }
-
-  const deltaMs = Math.max(0, nowMs - parsed);
-  const minutes = Math.floor(deltaMs / (1000 * 60));
-  if (minutes < 1) {
-    return "just now";
-  }
-  if (minutes < 60) {
-    return `${minutes}m ago`;
-  }
-
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${hours}h ago`;
-  }
-
-  const days = Math.floor(hours / 24);
-  if (days < 7) {
-    return `${days}d ago`;
-  }
-
-  return new Date(parsed).toLocaleDateString();
-}
-
 export default function FlaskItem({
   flask,
   cellLine,
@@ -76,7 +48,6 @@ export default function FlaskItem({
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(flask.flaskName || "");
   const [isSavingName, setIsSavingName] = useState(false);
-  const [nowMs, setNowMs] = useState(Date.now());
 
   useEffect(() => {
     const loadData = async () => {
@@ -95,11 +66,6 @@ export default function FlaskItem({
       setNameInput(flask.flaskName || "");
     }
   }, [flask.flaskName, flask.id, isEditingName]);
-
-  useEffect(() => {
-    const intervalId = window.setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => window.clearInterval(intervalId);
-  }, []);
 
   const { currentDensity, currentCellCount, currentPassage, status, currentVolume } = useMemo(() => {
     const now = new Date();
@@ -126,61 +92,6 @@ export default function FlaskItem({
       currentVolume: latestVolume,
     };
   }, [flask, cellLine, passages, measurements]);
-
-  const densitySeries = useMemo(() => {
-    const events: { t: number; density: number }[] = [
-      { t: new Date(flask.createdAt).getTime(), density: flask.initialCellDensity },
-      ...passages.map((passage) => ({
-        t: new Date(passage.timestamp).getTime(),
-        density: passage.cellDensityAtPassage,
-      })),
-      ...measurements.map((measurement) => ({
-        t: new Date(measurement.timestamp).getTime(),
-        density: measurement.measuredCellDensity,
-      })),
-      { t: Date.now(), density: currentDensity },
-    ]
-      .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.density))
-      .sort((a, b) => a.t - b.t);
-
-    const deduped: { t: number; density: number }[] = [];
-    for (const event of events) {
-      if (!deduped.length || deduped[deduped.length - 1].t !== event.t) {
-        deduped.push(event);
-      } else {
-        deduped[deduped.length - 1] = event;
-      }
-    }
-    return deduped.slice(-12);
-  }, [currentDensity, flask.createdAt, flask.initialCellDensity, measurements, passages]);
-
-  const sparklinePath = useMemo(() => {
-    if (densitySeries.length < 2) {
-      return "";
-    }
-    const width = 130;
-    const height = 26;
-    const pad = 2;
-    const minDensity = Math.min(...densitySeries.map((point) => point.density));
-    const maxDensity = Math.max(...densitySeries.map((point) => point.density));
-    const range = maxDensity - minDensity || 1;
-
-    return densitySeries
-      .map((point, index) => {
-        const x =
-          densitySeries.length === 1
-            ? width / 2
-            : pad + (index / (densitySeries.length - 1)) * (width - pad * 2);
-        const y = height - pad - ((point.density - minDensity) / range) * (height - pad * 2);
-        return `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
-      .join(" ");
-  }, [densitySeries]);
-
-  const lastUpdatedLabel = useMemo(
-    () => formatRelativeTime(flask.updatedAt, nowMs),
-    [flask.updatedAt, nowMs],
-  );
 
   const { dueSoon, dueSoonLabel } = useMemo(() => {
     const yellowThreshold = (cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity;
@@ -319,17 +230,6 @@ export default function FlaskItem({
           </div>
         </div>
 
-        {densityMode === "detailed" && (
-          <div>
-            <span className="flask-info-label">Density Trend:</span>
-            <svg viewBox="0 0 130 26" className="flask-sparkline" preserveAspectRatio="none">
-              {sparklinePath && (
-                <path d={sparklinePath} className={`flask-sparkline-path sparkline-${status}`} />
-              )}
-            </svg>
-          </div>
-        )}
-
         <div>
           <span className="flask-info-label">Cell Count:</span>
           <div className="flask-card-small">{formatScientific(currentCellCount)} cells</div>
@@ -350,11 +250,6 @@ export default function FlaskItem({
             <div>
               <span className="flask-info-label">Volume:</span>
               <div className="flask-card-small">{currentVolume} mL</div>
-            </div>
-
-            <div>
-              <span className="flask-info-label">Updated:</span>
-              <div className="flask-card-small">{lastUpdatedLabel}</div>
             </div>
           </>
         )}

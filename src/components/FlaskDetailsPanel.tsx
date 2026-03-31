@@ -186,12 +186,6 @@ export default function FlaskDetailsPanel({
           message: `No measurement recorded for ${Math.round(measurementAgeHours)} hours.`,
         });
       }
-    } else {
-      warnings.push({
-        id: "no-measurements",
-        severity: "warning",
-        message: "No measurements recorded yet for this flask.",
-      });
     }
 
     if (sortedMeasurements.length >= 2) {
@@ -391,7 +385,7 @@ export default function FlaskDetailsPanel({
 
   return (
     <>
-      <div className="w-80 bg-white border-l overflow-y-auto shadow-lg">
+      <div className="w-[38rem] max-w-[72vw] min-w-[28rem] bg-white border-l overflow-y-auto shadow-lg">
         <div className="p-6">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-xl font-bold">Flask Details</h2>
@@ -427,207 +421,207 @@ export default function FlaskDetailsPanel({
             </div>
           )}
 
-          <div className="space-y-4">
-            <div
-              className={`p-3 rounded ${
-                status === "healthy"
-                  ? "bg-green-50 border-green-200"
-                  : status === "ready"
-                    ? "bg-yellow-50 border-yellow-200"
-                    : "bg-red-50 border-red-200"
-              } border`}
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1">
-                    Current Passage
-                  </label>
-                  <div className="text-2xl font-bold">{currentPassageNumber}</div>
-                </div>
-                <div
-                  className={`px-3 py-1 rounded text-white text-xs font-semibold ${
-                    status === "healthy"
-                      ? "bg-green-600"
-                      : status === "ready"
-                        ? "bg-yellow-600"
-                        : "bg-red-600"
-                  }`}
-                >
-                  {status === "healthy"
-                    ? "Healthy"
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_220px]">
+            <div className="space-y-4">
+              <div
+                className={`p-3 rounded ${
+                  status === "healthy"
+                    ? "bg-green-50 border-green-200"
                     : status === "ready"
-                      ? "Ready"
-                      : "Overconfluent"}
+                      ? "bg-yellow-50 border-yellow-200"
+                      : "bg-red-50 border-red-200"
+                } border`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Current Passage
+                    </label>
+                    <div className="text-2xl font-bold">{currentPassageNumber}</div>
+                  </div>
+                  <div
+                    className={`px-3 py-1 rounded text-white text-xs font-semibold ${
+                      status === "healthy"
+                        ? "bg-green-600"
+                        : status === "ready"
+                          ? "bg-yellow-600"
+                          : "bg-red-600"
+                    }`}
+                  >
+                    {status === "healthy"
+                      ? "Healthy"
+                      : status === "ready"
+                        ? "Ready"
+                        : "Overconfluent"}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Flask Name</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={flaskNameInput}
-                  onChange={(e) => setFlaskNameInput(e.target.value)}
-                  className="flex-1 px-3 py-2 border rounded"
-                  placeholder="Optional name for this flask"
-                  maxLength={80}
-                />
-                <button
-                  onClick={handleSaveFlaskName}
-                  disabled={isSavingFlaskName}
-                  className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {isSavingFlaskName ? "Saving..." : "Save"}
-                </button>
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Flask Name</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={flaskNameInput}
+                    onChange={(e) => setFlaskNameInput(e.target.value)}
+                    className="flex-1 px-3 py-2 border rounded"
+                    placeholder="Optional name for this flask"
+                    maxLength={80}
+                  />
+                  <button
+                    onClick={handleSaveFlaskName}
+                    disabled={isSavingFlaskName}
+                    className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {isSavingFlaskName ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Cell Line</label>
+                <div>{cellLine?.name || "Unknown"}</div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Flask Type</label>
+                <div>{flask.flaskType}</div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Medium</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={flaskMediumInput}
+                    onChange={(e) => setFlaskMediumInput(e.target.value)}
+                    className="flex-1 px-3 py-2 border rounded"
+                    placeholder="e.g., RPMI + 10% FBS"
+                    maxLength={80}
+                  />
+                  <button
+                    onClick={handleSaveFlaskMedium}
+                    disabled={isSavingFlaskMedium}
+                    className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {isSavingFlaskMedium ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Current Volume</label>
+                <div>{currentVolume} mL</div>
+              </div>
+
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded">
+                <label className="block text-sm font-medium text-gray-600 mb-1">
+                  Current Cell Count
+                </label>
+                <div className="text-lg font-bold text-blue-700">
+                  {formatScientific(currentCellCount)} cells
+                </div>
+              </div>
+
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded">
+                <label className="block text-sm font-medium text-gray-600 mb-1">
+                  Current Cell Density
+                </label>
+                <div className="text-lg font-bold text-blue-700">
+                  {formatScientific(currentDensity)} cells/mL
+                </div>
+              </div>
+
+              <div className="pt-2 border-t text-xs text-gray-500">
+                <div>Initial: {formatScientific(flask.initialCellCount)} cells</div>
+                <div>Created: {new Date(flask.createdAt).toLocaleString()}</div>
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Cell Line</label>
-              <div>{cellLine?.name || "Unknown"}</div>
+            <div className="space-y-2 lg:sticky lg:top-2 self-start">
+              <button
+                onClick={() => openMeasurementDialog()}
+                className="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+              >
+                Record Measurement
+              </button>
+              <button
+                onClick={() => openPassageDialog()}
+                className="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition-colors"
+              >
+                Passage Flask
+              </button>
+              <button
+                onClick={() => setShowChart((prev) => !prev)}
+                className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
+              >
+                {showChart ? "Hide Chart" : "View Growth Chart"}
+              </button>
+              <button
+                onClick={() => setShowHistory((prev) => !prev)}
+                className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
+              >
+                {showHistory ? "Hide History" : "View History"}
+              </button>
+              <button
+                onClick={handleDeleteFlask}
+                className="w-full px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+              >
+                Delete Flask
+              </button>
             </div>
+          </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Flask Type</label>
-              <div>{flask.flaskType}</div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Medium</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={flaskMediumInput}
-                  onChange={(e) => setFlaskMediumInput(e.target.value)}
-                  className="flex-1 px-3 py-2 border rounded"
-                  placeholder="e.g., RPMI + 10% FBS"
-                  maxLength={80}
-                />
-                <button
-                  onClick={handleSaveFlaskMedium}
-                  disabled={isSavingFlaskMedium}
-                  className="px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {isSavingFlaskMedium ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-1">Current Volume</label>
-              <div>{currentVolume} mL</div>
-            </div>
-
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded">
-              <label className="block text-sm font-medium text-gray-600 mb-1">
-                Current Cell Count
-              </label>
-              <div className="text-lg font-bold text-blue-700">
-                {formatScientific(currentCellCount)} cells
-              </div>
-            </div>
-
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded">
-              <label className="block text-sm font-medium text-gray-600 mb-1">
-                Current Cell Density
-              </label>
-              <div className="text-lg font-bold text-blue-700">
-                {formatScientific(currentDensity)} cells/mL
-              </div>
-            </div>
-
-            <div className="pt-2 border-t text-xs text-gray-500">
-              <div>Initial: {formatScientific(flask.initialCellCount)} cells</div>
-              <div>Created: {new Date(flask.createdAt).toLocaleString()}</div>
-            </div>
-
+          {showChart && (
             <div className="pt-4 border-t">
-              <h3 className="font-semibold mb-3">Actions</h3>
-              <div className="space-y-2">
-                <button
-                  onClick={() => openMeasurementDialog()}
-                  className="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-                >
-                  Record Measurement
-                </button>
-                <button
-                  onClick={() => openPassageDialog()}
-                  className="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition-colors"
-                >
-                  Passage Flask
-                </button>
-                <button
-                  onClick={() => setShowChart((prev) => !prev)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
-                >
-                  {showChart ? "Hide Chart" : "View Growth Chart"}
-                </button>
-                <button
-                  onClick={() => setShowHistory((prev) => !prev)}
-                  className="w-full px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
-                >
-                  {showHistory ? "Hide History" : "View History"}
-                </button>
-                <button
-                  onClick={handleDeleteFlask}
-                  className="w-full px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
-                >
-                  Delete Flask
-                </button>
-              </div>
-            </div>
-
-            {showChart && (
-              <div className="pt-4 border-t">
-                <h3 className="font-semibold mb-3">Growth Trajectory</h3>
-                {cellLine ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setShowExpandedChart(true)}
-                      className="w-full text-left border border-transparent rounded hover:border-blue-300 transition-colors"
-                      title="Click to open larger chart"
-                    >
-                      <GrowthChart
-                        growthData={growthData}
-                        measurements={sortedMeasurements}
-                        maxDensity={cellLine.maxDensity}
-                        yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
-                        redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
-                      />
-                    </button>
-                    <p className="mt-1 text-[11px] text-gray-500">Click chart to expand</p>
-                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-gray-50 p-2 rounded">
-                      <div className="flex justify-between">
-                        <span>Time Elapsed:</span>
-                        <span>
-                          {Math.round(
-                            (new Date().getTime() - new Date(flask.createdAt).getTime()) /
-                              (1000 * 60 * 60),
-                          )}
-                          h
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Initial:</span>
-                        <span>{formatScientific(flask.initialCellDensity)}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-blue-600 col-span-2">
-                        <span>Current:</span>
-                        <span>{formatScientific(currentDensity)}</span>
-                      </div>
+              <h3 className="font-semibold mb-3">Growth Trajectory</h3>
+              {cellLine ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowExpandedChart(true)}
+                    className="w-full text-left border border-transparent rounded hover:border-blue-300 transition-colors"
+                    title="Click to open larger chart"
+                  >
+                    <GrowthChart
+                      growthData={growthData}
+                      measurements={sortedMeasurements}
+                      maxDensity={cellLine.maxDensity}
+                      yellowThreshold={(cellLine.yellowAlertThreshold / 100) * cellLine.maxDensity}
+                      redThreshold={(cellLine.redAlertThreshold / 100) * cellLine.maxDensity}
+                    />
+                  </button>
+                  <p className="mt-1 text-[11px] text-gray-500">Click chart to expand</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-gray-50 p-2 rounded">
+                    <div className="flex justify-between">
+                      <span>Time Elapsed:</span>
+                      <span>
+                        {Math.round(
+                          (new Date().getTime() - new Date(flask.createdAt).getTime()) /
+                            (1000 * 60 * 60),
+                        )}
+                        h
+                      </span>
                     </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-gray-500">Growth chart unavailable without cell line metadata.</p>
-                )}
-              </div>
-            )}
+                    <div className="flex justify-between">
+                      <span>Initial:</span>
+                      <span>{formatScientific(flask.initialCellDensity)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-blue-600 col-span-2">
+                      <span>Current:</span>
+                      <span>{formatScientific(currentDensity)}</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-gray-500">Growth chart unavailable without cell line metadata.</p>
+              )}
+            </div>
+          )}
 
-            {showHistory && (
-              <div className="pt-4 border-t max-h-72 overflow-y-auto">
-                <h3 className="font-semibold mb-2">History</h3>
+          {showHistory && (
+            <div className="pt-4 border-t max-h-72 overflow-y-auto">
+              <h3 className="font-semibold mb-2">History</h3>
 
                 {sortedMeasurements.length > 0 && (
                   <div className="mb-4">
@@ -698,12 +692,11 @@ export default function FlaskDetailsPanel({
                   </div>
                 )}
 
-                {sortedMeasurements.length === 0 && sortedPassages.length === 0 && (
-                  <p className="text-sm text-gray-500">No measurements or passages yet.</p>
-                )}
-              </div>
-            )}
-          </div>
+              {sortedMeasurements.length === 0 && sortedPassages.length === 0 && (
+                <p className="text-sm text-gray-500">No measurements or passages yet.</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

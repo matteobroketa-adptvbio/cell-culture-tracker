@@ -5,7 +5,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_shell::ShellExt;
 
 fn get_db_path(state: &State<'_, AppState>) -> Result<PathBuf, String> {
   state
@@ -170,6 +171,23 @@ fn validate_cell_line_thresholds(
   validate_percentage("Red alert threshold", red_alert_threshold)?;
   if yellow_alert_threshold > red_alert_threshold {
     return Err("Yellow alert threshold cannot exceed red alert threshold".to_string());
+  }
+  Ok(())
+}
+
+fn ensure_unique_cell_line_name(
+  conn: &Connection,
+  candidate_name: &str,
+  exclude_id: Option<&str>,
+) -> Result<(), String> {
+  let normalized = candidate_name.trim();
+  let existing = db::get_cell_lines(conn).map_err(|e| e.to_string())?;
+  let duplicate_exists = existing.iter().any(|line| {
+    line.name.eq_ignore_ascii_case(normalized)
+      && exclude_id.map(|id| line.id != id).unwrap_or(true)
+  });
+  if duplicate_exists {
+    return Err("Cell line already exists, please name differently or edit".to_string());
   }
   Ok(())
 }
@@ -786,15 +804,17 @@ pub fn create_cell_line(
   validate_positive("Doubling time", doubling_time)?;
   validate_positive("Max density", max_density)?;
   validate_cell_line_thresholds(yellow_alert_threshold, red_alert_threshold)?;
+  let normalized_name = name.trim().to_string();
 
+  let conn = get_connection(&state)?;
+  ensure_unique_cell_line_name(&conn, &normalized_name, None)?;
   let cell_line = CellLine::new(
-    name.trim().to_string(),
+    normalized_name,
     doubling_time,
     max_density,
     yellow_alert_threshold,
     red_alert_threshold,
   );
-  let conn = get_connection(&state)?;
   db::create_cell_line(&conn, &cell_line).map_err(|e| e.to_string())?;
   log_audit_event(
     &conn,
@@ -860,12 +880,14 @@ pub fn update_cell_line(
   validate_positive("Doubling time", doubling_time)?;
   validate_positive("Max density", max_density)?;
   validate_cell_line_thresholds(yellow_alert_threshold, red_alert_threshold)?;
+  let normalized_name = name.trim().to_string();
 
   let conn = get_connection(&state)?;
+  ensure_unique_cell_line_name(&conn, &normalized_name, Some(&id))?;
   db::update_cell_line(
     &conn,
     &id,
-    name.trim(),
+    &normalized_name,
     doubling_time,
     max_density,
     yellow_alert_threshold,
@@ -1204,6 +1226,25 @@ fn build_backup_payload(conn: &Connection) -> Result<BackupPayload, String> {
 pub fn get_audit_events(state: State<'_, AppState>) -> Result<Vec<AuditEvent>, String> {
   let conn = get_connection(&state)?;
   db::get_audit_events(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(deprecated)]
+pub fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
+  let normalized = url.trim();
+  if normalized.is_empty() {
+    return Err("URL is required".to_string());
+  }
+  if !(normalized.starts_with("https://") || normalized.starts_with("http://")) {
+    return Err("Only HTTP(S) URLs are allowed".to_string());
+  }
+  if normalized.len() > 2048 {
+    return Err("URL is too long".to_string());
+  }
+  app
+    .shell()
+    .open(normalized.to_string(), None)
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

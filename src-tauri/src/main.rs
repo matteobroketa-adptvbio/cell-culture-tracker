@@ -76,6 +76,7 @@ fn main() {
       
       // Audit/backup commands
       commands::get_audit_events,
+      commands::open_external_url,
       commands::export_backup,
       commands::import_backup,
 

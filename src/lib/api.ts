@@ -239,9 +239,16 @@ const createMockInvoke = (): InvokeFn => {
     switch (command) {
       case "create_cell_line": {
         const cellLines = getStore<CellLine>(STORAGE_KEYS.cellLines);
+        const normalizedName = String(args.name || "").trim();
+        const duplicateExists = cellLines.some(
+          (line) => line.name.trim().toLowerCase() === normalizedName.toLowerCase(),
+        );
+        if (duplicateExists) {
+          throw new Error("Cell line already exists, please name differently or edit");
+        }
         const newCellLine: CellLine = {
           id: newId(),
-          name: String(args.name || "").trim(),
+          name: normalizedName,
           doublingTime: Number(args.doublingTime),
           maxDensity: Number(args.maxDensity),
           yellowAlertThreshold: Number(args.yellowAlertThreshold),
@@ -268,9 +275,18 @@ const createMockInvoke = (): InvokeFn => {
         if (index < 0) {
           throw new Error("Cell line not found");
         }
+        const normalizedName = String(args.name || cellLines[index].name).trim();
+        const duplicateExists = cellLines.some(
+          (line) =>
+            line.id !== cellLines[index].id &&
+            line.name.trim().toLowerCase() === normalizedName.toLowerCase(),
+        );
+        if (duplicateExists) {
+          throw new Error("Cell line already exists, please name differently or edit");
+        }
         cellLines[index] = {
           ...cellLines[index],
-          name: String(args.name || cellLines[index].name),
+          name: normalizedName,
           doublingTime: Number(args.doublingTime),
           maxDensity: Number(args.maxDensity),
           yellowAlertThreshold: Number(args.yellowAlertThreshold),
@@ -1084,6 +1100,15 @@ try {
   invoke = createMockInvoke();
 }
 
+function isTauriDesktopRuntime(): boolean {
+  try {
+    const tauriModule = (window as any).__TAURI_CORE__;
+    return Boolean(tauriModule && typeof tauriModule.invoke === "function");
+  } catch {
+    return false;
+  }
+}
+
 // Incubator API
 export async function createIncubator(
   name: string,
@@ -1341,5 +1366,19 @@ export async function importBackup(
   replaceExisting = true,
 ): Promise<void> {
   return invoke("import_backup", { payload, replaceExisting });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  const normalized = url.trim();
+  if (!normalized) {
+    return;
+  }
+
+  if (isTauriDesktopRuntime()) {
+    await invoke("open_external_url", { url: normalized });
+    return;
+  }
+
+  window.open(normalized, "_blank", "noopener,noreferrer");
 }
 

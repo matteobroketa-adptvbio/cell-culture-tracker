@@ -1,21 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Incubator } from "../types";
 import { useAppStore } from "../lib/store";
-import { Plus } from "lucide-react";
-import { createIncubator } from "../lib/api";
+import { Plus, Trash2 } from "lucide-react";
+import { createIncubator, deleteIncubator } from "../lib/api";
 
 interface IncubatorTabsProps {
   incubators: Incubator[];
   onIncubatorAdded?: (incubator: Incubator) => void;
+  onIncubatorDeleted?: (deletedId: string) => void | Promise<void>;
 }
 
-export default function IncubatorTabs({ incubators, onIncubatorAdded }: IncubatorTabsProps) {
+const OPEN_ADD_INCUBATOR_EVENT = "open-add-incubator-dialog";
+
+export default function IncubatorTabs({
+  incubators,
+  onIncubatorAdded,
+  onIncubatorDeleted,
+}: IncubatorTabsProps) {
   const selectedIncubatorId = useAppStore((s) => s.selectedIncubatorId);
   const setSelectedIncubator = useAppStore((s) => s.setSelectedIncubator);
   const [isCreating, setIsCreating] = useState(false);
+  const [deletingIncubatorId, setDeletingIncubatorId] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
   const [newName, setNewName] = useState("");
   const [newTemp, setNewTemp] = useState(37);
+
+  useEffect(() => {
+    const openDialog = () => setShowDialog(true);
+    window.addEventListener(OPEN_ADD_INCUBATOR_EVENT, openDialog as EventListener);
+    return () => window.removeEventListener(OPEN_ADD_INCUBATOR_EVENT, openDialog as EventListener);
+  }, []);
 
   const handleCreateIncubator = async () => {
     if (!newName.trim()) {
@@ -45,31 +59,80 @@ export default function IncubatorTabs({ incubators, onIncubatorAdded }: Incubato
     }
   };
 
+  const handleDeleteSelectedIncubator = async () => {
+    const selected =
+      incubators.find((incubator) => incubator.id === selectedIncubatorId) || incubators[0];
+    if (!selected) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Delete incubator "${selected.name}"?\n\nThis will also delete all flasks and plates inside it.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      setDeletingIncubatorId(selected.id);
+      await deleteIncubator(selected.id);
+      if (onIncubatorDeleted) {
+        await onIncubatorDeleted(selected.id);
+      } else {
+        const fallback = incubators.find((incubator) => incubator.id !== selected.id);
+        setSelectedIncubator(fallback?.id || null);
+      }
+    } catch (error) {
+      console.error("Failed to delete incubator:", error);
+      alert("Failed to delete incubator");
+    } finally {
+      setDeletingIncubatorId(null);
+    }
+  };
+
   return (
     <>
-      <div className="flex items-center gap-1 px-4 py-2 bg-white border-b overflow-x-auto">
-        {incubators.map((incubator) => (
-          <button
-            key={incubator.id}
-            onClick={() => setSelectedIncubator(incubator.id)}
-            className={`px-4 py-2 rounded-t flex items-center gap-2 whitespace-nowrap border-b-2 transition-colors ${
-              selectedIncubatorId === incubator.id
-                ? "border-blue-500 bg-blue-50"
-                : "border-transparent hover:bg-gray-50"
-            }`}
-          >
-            <span>{incubator.name}</span>
-            <span className="text-xs text-gray-500">({incubator.temperature}°C)</span>
-          </button>
-        ))}
+      <div className="flex items-center gap-2 px-4 py-2 bg-white border-b">
+        <div className="flex-1 overflow-x-auto">
+          <div className="flex items-center gap-1 min-w-max">
+            {incubators.length === 0 && (
+              <div className="text-sm text-gray-500 px-2 py-1">No incubators yet</div>
+            )}
+            {incubators.map((incubator) => (
+              <button
+                key={incubator.id}
+                onClick={() => setSelectedIncubator(incubator.id)}
+                className={`px-4 py-2 rounded-t flex items-center gap-2 whitespace-nowrap border-b-2 transition-colors ${
+                  selectedIncubatorId === incubator.id
+                    ? "border-blue-500 bg-blue-50"
+                    : "border-transparent hover:bg-gray-50"
+                }`}
+              >
+                <span>{incubator.name}</span>
+                <span className="text-xs text-gray-500">({incubator.temperature}°C)</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <button
-          onClick={() => setShowDialog(true)}
-          className="ml-auto p-2 hover:bg-gray-100 rounded transition-colors"
-          title="Add new incubator"
-        >
-          <Plus size={18} />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={() => setShowDialog(true)}
+            className="p-2 hover:bg-gray-100 rounded transition-colors"
+            title="Add new incubator"
+          >
+            <Plus size={18} />
+          </button>
+          <button
+            onClick={() => void handleDeleteSelectedIncubator()}
+            disabled={incubators.length === 0 || deletingIncubatorId !== null}
+            className="px-2 py-1.5 hover:bg-red-50 text-red-600 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 text-sm border border-red-200"
+            title="Delete selected incubator"
+          >
+            <Trash2 size={16} />
+            <span>Delete</span>
+          </button>
+        </div>
       </div>
 
       {showDialog && (
