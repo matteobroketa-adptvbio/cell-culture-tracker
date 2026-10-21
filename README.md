@@ -67,6 +67,7 @@ React UI
 - Flask `updatedAt` snapshots are refreshed on operational changes
 - Plate `updatedAt` snapshots are refreshed on layout changes
 - Backup/restore preserves incubators, cell lines, flasks, plates, well maps, histories, and audit events
+- Browser-mode restore validates backup version and collection structure, and prepares normalized records before replacing stored data. Missing collections and malformed records are rejected instead of silently clearing them.
 
 ## Quick Start
 
@@ -95,6 +96,14 @@ npm run dev
 ```
 
 This mode uses localStorage-backed mock APIs for fast UI iteration.
+
+## Test
+
+```bash
+npm test
+```
+
+These Node tests use the installed TypeScript compiler to exercise the browser API with isolated in-memory storage. They cover malformed-backup preservation, valid export/restore, unsupported merge restore, and corrupt saved collection recovery. They do not exercise native Tauri/SQLite behavior.
 
 ## Build
 

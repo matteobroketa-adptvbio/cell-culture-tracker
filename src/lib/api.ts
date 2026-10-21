@@ -37,7 +37,8 @@ function newId(): string {
 
 function getStore<T>(key: string): T[] {
   try {
-    return JSON.parse(localStorage.getItem(key) || "[]") as T[];
+    const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -859,17 +860,36 @@ const createMockInvoke = (): InvokeFn => {
 
       case "import_backup": {
         const payload = args.payload as BackupPayload;
-        if (!payload || typeof payload !== "object") {
+        if (args.replaceExisting === false) {
+          throw new Error("Merge restore is not supported. Use replaceExisting=true.");
+        }
+        if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+            payload.version !== "1" || typeof payload.exportedAt !== "string") {
           throw new Error("Invalid backup payload");
         }
-        setStore(STORAGE_KEYS.incubators, payload.incubators || []);
-        setStore(STORAGE_KEYS.cellLines, payload.cellLines || []);
-        setMockFlasks(payload.flasks || []);
-        setMockPlates(payload.plates || []);
-        setStore(STORAGE_KEYS.measurements, payload.measurements || []);
-        setStore(STORAGE_KEYS.passages, payload.passages || []);
-        setMockPlateWells(payload.plateWells || []);
-        setStore(STORAGE_KEYS.auditEvents, payload.auditEvents || []);
+        // Validate every collection before replacing any persisted data.
+        for (const key of Object.keys(STORAGE_KEYS) as (keyof typeof STORAGE_KEYS)[]) {
+          const records = payload[key];
+          if (!Array.isArray(records) || records.some(record =>
+            !record || typeof record !== "object" || Array.isArray(record) ||
+            typeof record.id !== "string")) {
+            throw new Error(`Invalid backup collection: ${key}`);
+          }
+        }
+        if (payload.auditEvents.some(event => typeof event.timestamp !== "string")) {
+          throw new Error("Invalid backup collection: auditEvents timestamp");
+        }
+        // Normalization can reject malformed records too; prepare it before writes.
+        const flasks = payload.flasks.map(normalizeFlask);
+        const plates = payload.plates.map(normalizePlate);
+        setStore(STORAGE_KEYS.incubators, payload.incubators);
+        setStore(STORAGE_KEYS.cellLines, payload.cellLines);
+        setStore(STORAGE_KEYS.flasks, flasks);
+        setStore(STORAGE_KEYS.plates, plates);
+        setStore(STORAGE_KEYS.measurements, payload.measurements);
+        setStore(STORAGE_KEYS.passages, payload.passages);
+        setMockPlateWells(payload.plateWells);
+        setStore(STORAGE_KEYS.auditEvents, payload.auditEvents);
         addMockAuditEvent(
           "import",
           "backup",

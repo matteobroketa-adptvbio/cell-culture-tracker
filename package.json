@@ -5,6 +5,7 @@
   "description": "A comprehensive app for cell and tissue culture tracking",
   "main": "dist-tauri/index.html",
   "scripts": {
+    "test": "node --test tests/*.test.cjs",
     "dev": "vite",
     "build": "vite build",
     "tauri": "tauri",
