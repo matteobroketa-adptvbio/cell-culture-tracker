@@ -1269,30 +1269,7 @@ pub fn import_backup(
 
   db::clear_all_data(&tx).map_err(|e| e.to_string())?;
 
-  for incubator in &payload.incubators {
-    db::create_incubator(&tx, incubator).map_err(|e| e.to_string())?;
-  }
-  for cell_line in &payload.cell_lines {
-    db::create_cell_line(&tx, cell_line).map_err(|e| e.to_string())?;
-  }
-  for flask in &payload.flasks {
-    db::create_flask(&tx, flask).map_err(|e| e.to_string())?;
-  }
-  for plate in &payload.plates {
-    db::create_plate(&tx, plate).map_err(|e| e.to_string())?;
-  }
-  for measurement in &payload.measurements {
-    db::add_measurement(&tx, measurement).map_err(|e| e.to_string())?;
-  }
-  for passage in &payload.passages {
-    db::create_passage(&tx, passage).map_err(|e| e.to_string())?;
-  }
-  for well in &payload.plate_wells {
-    db::create_plate_well(&tx, well).map_err(|e| e.to_string())?;
-  }
-  for event in &payload.audit_events {
-    db::add_audit_event(&tx, event).map_err(|e| e.to_string())?;
-  }
+  insert_backup_records(&tx, &payload)?;
 
   log_audit_event(
     &tx,
@@ -1316,6 +1293,77 @@ pub fn import_backup(
 
   tx.commit().map_err(|e| e.to_string())?;
   Ok(())
+}
+
+
+fn insert_backup_records(conn: &Connection, payload: &BackupPayload) -> Result<(), String> {
+  for incubator in &payload.incubators {
+    db::create_incubator(conn, incubator).map_err(|e| e.to_string())?;
+  }
+  for cell_line in &payload.cell_lines {
+    db::create_cell_line(conn, cell_line).map_err(|e| e.to_string())?;
+  }
+  for flask in &payload.flasks {
+    db::create_flask(conn, flask).map_err(|e| e.to_string())?;
+  }
+  for plate in &payload.plates {
+    db::create_plate(conn, plate).map_err(|e| e.to_string())?;
+  }
+  for measurement in &payload.measurements {
+    db::add_measurement(conn, measurement).map_err(|e| e.to_string())?;
+  }
+  for passage in &payload.passages {
+    db::create_passage(conn, passage).map_err(|e| e.to_string())?;
+  }
+  for well in &payload.plate_wells {
+    db::create_plate_well(conn, well).map_err(|e| e.to_string())?;
+  }
+  for event in &payload.audit_events {
+    db::add_audit_event(conn, event).map_err(|e| e.to_string())?;
+  }
+
+  Ok(())
+}
+
+fn migration_content(payload: &BackupPayload) -> Result<serde_json::Value, String> {
+  let mut value = serde_json::to_value(payload).map_err(|e| e.to_string())?;
+  let object = value.as_object_mut().ok_or("Invalid backup payload")?;
+  object.remove("exportedAt");
+  for value in object.values_mut() {
+    if let Some(records) = value.as_array_mut() {
+      records.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+    }
+  }
+  Ok(value)
+}
+
+fn migrate_legacy_with_connection(conn: &mut Connection, payload: &BackupPayload) -> Result<(), String> {
+  if payload.version != "1" {
+    return Err("Unsupported legacy backup version".to_string());
+  }
+  // Acquire the write lock before checking emptiness. Another window cannot
+  // insert records between the check and this migration's writes.
+  let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    .map_err(|e| e.to_string())?;
+  let existing = build_backup_payload(&tx)?;
+  let existing_content = migration_content(&existing)?;
+  if existing_content.as_object().unwrap().values()
+    .any(|value| value.as_array().map_or(false, |records| !records.is_empty())) {
+    return Err("Desktop database contains records; migration will not replace or merge them.".to_string());
+  }
+  insert_backup_records(&tx, payload)?;
+  let readback = build_backup_payload(&tx)?;
+  if migration_content(payload)? != migration_content(&readback)? {
+    return Err("Migration readback differs from the source; all writes were rolled back.".to_string());
+  }
+  tx.commit().map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+#[tauri::command]
+pub fn migrate_legacy_backup(state: State<'_, AppState>, payload: BackupPayload) -> Result<(), String> {
+  let mut conn = get_connection(&state)?;
+  migrate_legacy_with_connection(&mut conn, &payload)
 }
 
 #[tauri::command]
@@ -1623,4 +1671,79 @@ mod tests {
     assert!(validate_flask_type("T150").is_ok());
     assert!(validate_flask_type("T175").is_err());
   }
+}
+
+#[cfg(test)]
+mod migration_tests {
+  use super::*;
+
+  fn fixture() -> BackupPayload {
+    serde_json::from_value(serde_json::json!({
+      "version": "1", "exportedAt": "2026-10-21T00:00:00Z",
+      "incubators": [{"id":"inc", "name":"Lab", "temperature":37.0, "createdAt":"2026-10-21"}],
+      "cellLines": [{"id":"line", "name":"Cells", "doublingTime":24.0, "maxDensity":1000000.0, "yellowAlertThreshold":80.0, "redAlertThreshold":100.0, "createdAt":"2026-10-21"}],
+      "flasks": [{"id":"flask", "incubatorId":"inc", "cellLineId":"line", "flaskType":"T25", "passageNumber":2, "volume":10.0, "initialCellDensity":100.0, "initialCellCount":1000.0, "createdAt":"2026-10-21", "updatedAt":"2026-10-21"}],
+      "plates": [{"id":"plate", "incubatorId":"inc", "name":"Plate", "format":6, "isMixed":false, "primaryCellLineId":"line", "createdAt":"2026-10-21", "updatedAt":"2026-10-21"}],
+      "measurements": [{"id":"measurement", "flaskId":"flask", "timestamp":"2026-10-21", "measuredCellDensity":120.0, "volume":10.0}],
+      "passages": [{"id":"passage", "flaskId":"flask", "passageNumber":2, "timestamp":"2026-10-21", "dilutionFactor":2.0, "cellDensityAtPassage":100.0, "volume":10.0}],
+      "plateWells": [{"id":"well", "plateId":"plate", "wellKey":"A1", "cellLineId":"line", "seedingDensity":100.0, "updatedAt":"2026-10-21"}],
+      "auditEvents": [{"id":"audit", "timestamp":"2026-10-21", "action":"create", "entityType":"flask", "entityId":"flask"}]
+    })).unwrap()
+  }
+
+  #[test]
+  fn migration_preserves_all_collections_and_values() {
+    let mut conn = db::Database::in_memory().unwrap();
+    let payload = fixture();
+    migrate_legacy_with_connection(&mut conn, &payload).unwrap();
+    assert_eq!(migration_content(&payload).unwrap(), migration_content(&build_backup_payload(&conn).unwrap()).unwrap());
+  }
+
+  #[test]
+  fn migration_never_replaces_populated_storage() {
+    let mut conn = db::Database::in_memory().unwrap();
+    let payload = fixture();
+    db::create_incubator(&conn, &payload.incubators[0]).unwrap();
+    let before = migration_content(&build_backup_payload(&conn).unwrap()).unwrap();
+    assert!(migrate_legacy_with_connection(&mut conn, &payload).unwrap_err().contains("contains records"));
+    assert_eq!(before, migration_content(&build_backup_payload(&conn).unwrap()).unwrap());
+  }
+
+  #[test]
+  fn late_foreign_key_failure_rolls_back_every_collection() {
+    let mut conn = db::Database::in_memory().unwrap();
+    let mut payload = fixture();
+    payload.plate_wells[0].plate_id = "missing".to_string();
+    let before = migration_content(&build_backup_payload(&conn).unwrap()).unwrap();
+    assert!(migrate_legacy_with_connection(&mut conn, &payload).is_err());
+    assert_eq!(before, migration_content(&build_backup_payload(&conn).unwrap()).unwrap());
+  }
+
+  #[test]
+  fn unsupported_migration_version_does_not_write() {
+    let mut conn = db::Database::in_memory().unwrap();
+    let mut payload = fixture();
+    payload.version = "99".to_string();
+    assert!(migrate_legacy_with_connection(&mut conn, &payload).is_err());
+    assert!(db::get_incubators(&conn).unwrap().is_empty());
+  }
+  #[test]
+  fn verification_failure_rolls_back_trigger_modified_records() {
+    let mut conn = db::Database::in_memory().unwrap();
+    conn.execute_batch("CREATE TRIGGER change_import AFTER INSERT ON incubators BEGIN UPDATE incubators SET name='unexpected' WHERE id=NEW.id; END;").unwrap();
+    let before = migration_content(&build_backup_payload(&conn).unwrap()).unwrap();
+    assert!(migrate_legacy_with_connection(&mut conn, &fixture()).unwrap_err().contains("readback differs"));
+    assert_eq!(before, migration_content(&build_backup_payload(&conn).unwrap()).unwrap());
+  }
+
+  #[test]
+  fn audit_only_native_storage_is_not_treated_as_empty() {
+    let mut conn = db::Database::in_memory().unwrap();
+    let payload = fixture();
+    db::add_audit_event(&conn, &payload.audit_events[0]).unwrap();
+    assert!(migrate_legacy_with_connection(&mut conn, &payload).unwrap_err().contains("contains records"));
+    assert_eq!(db::get_audit_events(&conn).unwrap().len(), 1);
+    assert!(db::get_incubators(&conn).unwrap().is_empty());
+  }
+
 }

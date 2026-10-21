@@ -6,6 +6,14 @@ use std::path::Path;
 pub struct Database;
 
 impl Database {
+  #[cfg(test)]
+  pub fn in_memory() -> SqliteResult<Connection> {
+    let conn = Connection::open_in_memory()?;
+    Self::configure_connection(&conn)?;
+    Self::init_schema(&conn)?;
+    Ok(conn)
+  }
+
   pub fn new(path: &Path) -> SqliteResult<Self> {
     let conn = Connection::open(path)?;
     Self::configure_connection(&conn)?;

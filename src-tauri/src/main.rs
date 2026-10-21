@@ -79,6 +79,7 @@ fn main() {
       commands::open_external_url,
       commands::export_backup,
       commands::import_backup,
+      commands::migrate_legacy_backup,
 
       // Export commands
       commands::export_to_csv,

@@ -15,7 +15,8 @@
     "guide:images": "node scripts/generate-image-guide.mjs",
     "guide:video": "node scripts/generate-video-guide.mjs",
     "guide:all": "npm run guide:images && npm run guide:video",
-    "guide:live": "npm run build && node scripts/generate-live-guide.mjs"
+    "guide:live": "npm run build && node scripts/generate-live-guide.mjs",
+    "test:storage-browser": "node tests/storage-browser.cjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",

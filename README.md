@@ -97,13 +97,43 @@ npm run dev
 
 This mode uses localStorage-backed mock APIs for fast UI iteration.
 
+## Desktop storage and recovery
+
+Earlier desktop builds used browser local storage because they did not detect the Tauri 2 bridge. Updated builds check both stores before opening your records:
+
+- With no legacy records, the existing desktop database opens normally.
+- With legacy records and an empty desktop database, choose **Migrate legacy records to desktop**. Migration keeps the original browser values and saves a recovery snapshot first. The backend checks emptiness under a SQLite write lock, writes all collections in one transaction, and verifies their values before committing. The app reads them back again before remembering the desktop choice.
+- If both stores contain records, neither is overwritten or merged. Download both copies, then explicitly choose **Use desktop records** or **Continue with legacy records**.
+- The legacy choice is remembered, including when the native backend is unavailable. **Storage & recovery** lets you review that choice later. Native failures never silently switch record operations back to browser storage.
+
+**Download legacy recovery** contains the exact stored strings, including settings and reminders, in an `entries` object. It is a recovery archive, not a normal Backup JSON file; do not feed it to Restore. Original collection keys remain in browser storage after migration, so choosing legacy storage reopens them without reconstructing the archive. Recovery snapshots are retained under `cellCulture.desktopRecovery.v1.*`; the remembered choice is separate. Do not clear application browser data until you have saved recovery downloads outside the app.
+
+A failed migration leaves the original browser records intact and does not mark migration complete. Database conflicts or invalid references roll back the native transaction. If native writes completed but the final readback or choice write failed, the next review shows both copies and refuses to overwrite the populated database. A full browser storage quota can prevent the extra recovery snapshot; no native migration writes occur in that case. Save the recovery download before freeing space or obtaining assistance.
+
+Selections and reminders continue to use browser settings; culture records use the selected store. Keep one application window open while migrating. Later changes made to legacy collection values by an older build trigger another storage review on startup rather than being hidden by a prior desktop choice.
+
 ## Test
 
 ```bash
 npm test
 ```
 
-These Node tests use the installed TypeScript compiler to exercise the browser API with isolated in-memory storage. They cover malformed-backup preservation, valid export/restore, unsupported merge restore, and corrupt saved collection recovery. They do not exercise native Tauri/SQLite behavior.
+These Node tests exercise the browser API and desktop storage coordinator with isolated storage and a fake native bridge. They cover backup validation, exact recovery snapshots, conflicting stores, quota/marker/readback failures, concurrent migration attempts, and Tauri 2 routing.
+
+Native migration tests use in-memory SQLite only (no application database):
+
+```bash
+cargo test -p cell-culture-tracker --jobs 2
+```
+
+Chromium startup/recovery fixtures use the production frontend with a fake native bridge:
+
+```bash
+npm run build
+npm run test:storage-browser
+```
+
+The browser checks cover migration and restart, conflict choices, recovery downloads, sticky legacy fallback, and failed readback. These checks do not launch a native application or touch user data.
 
 ## Build
 
@@ -238,3 +268,7 @@ Outputs:
 ## License
 
 MIT
+
+CI runs the browser storage fixtures after a production build and the native
+command tests on Windows. Migration tests use in-memory SQLite; the browser
+fixtures simulate the desktop bridge and never open a user database.

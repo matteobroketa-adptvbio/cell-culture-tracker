@@ -10,6 +10,7 @@ import {
   PlateWell,
 } from "../types";
 import { PlateFormat, buildWellKeys } from "./plates";
+import { desktopInvoke, invokeForStorage } from "./storage-runtime";
 
 type InvokeFn = (command: string, args?: Record<string, unknown>) => Promise<any>;
 
@@ -1107,27 +1108,8 @@ const createMockInvoke = (): InvokeFn => {
   };
 };
 
-// Try to load Tauri invoke, fall back to mock implementation.
-let invoke: InvokeFn;
-try {
-  const tauriModule = (window as any).__TAURI_CORE__;
-  if (tauriModule && typeof tauriModule.invoke === "function") {
-    invoke = tauriModule.invoke;
-  } else {
-    invoke = createMockInvoke();
-  }
-} catch {
-  invoke = createMockInvoke();
-}
-
-function isTauriDesktopRuntime(): boolean {
-  try {
-    const tauriModule = (window as any).__TAURI_CORE__;
-    return Boolean(tauriModule && typeof tauriModule.invoke === "function");
-  } catch {
-    return false;
-  }
-}
+// Desktop record access is blocked until storage selection/migration completes.
+const invoke: InvokeFn = invokeForStorage(createMockInvoke());
 
 // Incubator API
 export async function createIncubator(
@@ -1394,8 +1376,9 @@ export async function openExternalUrl(url: string): Promise<void> {
     return;
   }
 
-  if (isTauriDesktopRuntime()) {
-    await invoke("open_external_url", { url: normalized });
+  const native = desktopInvoke();
+  if (native) {
+    await native("open_external_url", { url: normalized });
     return;
   }
 
