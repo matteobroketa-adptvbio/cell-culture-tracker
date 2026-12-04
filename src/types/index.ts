@@ -62,6 +62,14 @@ export interface AuditEvent {
   details?: string;
 }
 
+export interface AuditChainReport {
+  valid: boolean;
+  eventCount: number;
+  headHash: string;
+  firstInvalidSeq: number | null;
+  problem: string | null;
+}
+
 export interface BackupPayload {
   version: string;
   exportedAt: string;

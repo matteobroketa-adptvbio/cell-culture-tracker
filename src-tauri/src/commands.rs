@@ -1232,6 +1232,12 @@ pub fn get_audit_events(state: State<'_, AppState>) -> Result<Vec<AuditEvent>, S
 }
 
 #[tauri::command]
+pub fn verify_audit_chain(state: State<'_, AppState>) -> Result<db::AuditChainReport, String> {
+  let conn = get_connection(&state)?;
+  db::verify_audit_chain(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 #[allow(deprecated)]
 pub fn open_external_url(app: AppHandle, url: String) -> Result<(), String> {
   let normalized = url.trim();
@@ -1270,6 +1276,9 @@ pub fn import_backup(
   let mut conn = get_connection(&state)?;
   let tx = conn.transaction().map_err(|e| e.to_string())?;
 
+  let audit_before = db::verify_audit_chain(&tx).map_err(|e| e.to_string())?;
+
+  // Operational data is replaced; the audit trail is kept and extended.
   db::clear_all_data(&tx).map_err(|e| e.to_string())?;
 
   insert_backup_records(&tx, &payload)?;
@@ -1281,7 +1290,7 @@ pub fn import_backup(
     "system",
     None,
     Some(format!(
-      "version={} incubators={} cellLines={} flasks={} plates={} measurements={} passages={} plateWells={} auditEvents={}",
+      "version={} incubators={} cellLines={} flasks={} plates={} measurements={} passages={} plateWells={} auditEvents={} auditHeadBeforeImport={} auditChainValidBeforeImport={}",
       payload.version,
       payload.incubators.len(),
       payload.cell_lines.len(),
@@ -1290,7 +1299,9 @@ pub fn import_backup(
       payload.measurements.len(),
       payload.passages.len(),
       payload.plate_wells.len(),
-      payload.audit_events.len()
+      payload.audit_events.len(),
+      audit_before.head_hash,
+      audit_before.valid
     )),
   )?;
 
@@ -1321,11 +1332,25 @@ fn insert_backup_records(conn: &Connection, payload: &BackupPayload) -> Result<(
   for well in &payload.plate_wells {
     db::create_plate_well(conn, well).map_err(|e| e.to_string())?;
   }
-  for event in &payload.audit_events {
-    db::add_audit_event(conn, event).map_err(|e| e.to_string())?;
-  }
+  append_backup_audit_events(conn, payload)?;
 
   Ok(())
+}
+
+/// Appends a backup's audit events to the live chain, skipping any already
+/// recorded. Returns (appended, skipped). Existing history is never replaced.
+fn append_backup_audit_events(conn: &Connection, payload: &BackupPayload) -> Result<(usize, usize), String> {
+  let mut appended = 0;
+  let mut skipped = 0;
+  for event in &payload.audit_events {
+    if db::audit_event_exists(conn, &event.id).map_err(|e| e.to_string())? {
+      skipped += 1;
+    } else {
+      db::add_audit_event(conn, event).map_err(|e| e.to_string())?;
+      appended += 1;
+    }
+  }
+  Ok((appended, skipped))
 }
 
 fn migration_content(payload: &BackupPayload) -> Result<serde_json::Value, String> {
