@@ -5,20 +5,89 @@ use std::path::Path;
 
 pub struct Database;
 
+struct Migration {
+  version: i64,
+  apply: fn(&Connection) -> SqliteResult<()>,
+}
+
+/// Append new migrations here; never edit or reorder one that has shipped.
+const MIGRATIONS: &[Migration] = &[Migration {
+  version: 1,
+  apply: Database::migration_001_baseline,
+}];
+
+pub const LATEST_SCHEMA_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+
 impl Database {
   #[cfg(test)]
   pub fn in_memory() -> SqliteResult<Connection> {
-    let conn = Connection::open_in_memory()?;
+    let mut conn = Connection::open_in_memory()?;
     Self::configure_connection(&conn)?;
-    Self::init_schema(&conn)?;
+    Self::run_migrations(&mut conn)?;
     Ok(conn)
   }
 
-  pub fn new(path: &Path) -> SqliteResult<Self> {
-    let conn = Connection::open(path)?;
-    Self::configure_connection(&conn)?;
-    Self::init_schema(&conn)?;
+  pub fn new(path: &Path) -> Result<Self, String> {
+    let mut conn = Connection::open(path).map_err(|e| e.to_string())?;
+    Self::configure_connection(&conn).map_err(|e| e.to_string())?;
+
+    let current = Self::schema_version(&conn).map_err(|e| e.to_string())?;
+    if current > LATEST_SCHEMA_VERSION {
+      return Err(format!(
+        "This database was written by a newer version of Cell Culture Tracker \
+         (schema v{current}, this build supports up to v{LATEST_SCHEMA_VERSION}). \
+         Update the app instead of opening it with this version."
+      ));
+    }
+    if current < LATEST_SCHEMA_VERSION && Self::has_user_tables(&conn).map_err(|e| e.to_string())? {
+      Self::snapshot_before_migration(&conn, path, current)?;
+    }
+
+    Self::run_migrations(&mut conn).map_err(|e| e.to_string())?;
     Ok(Database)
+  }
+
+  /// Schema version recorded in the SQLite header (`PRAGMA user_version`).
+  /// Databases created before versioned migrations report 0.
+  pub fn schema_version(conn: &Connection) -> SqliteResult<i64> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+  }
+
+  fn has_user_tables(conn: &Connection) -> SqliteResult<bool> {
+    let count: i64 = conn.query_row(
+      "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      [],
+      |row| row.get(0),
+    )?;
+    Ok(count > 0)
+  }
+
+  /// Copies the database next to itself before a schema upgrade, so a failed
+  /// or unwanted upgrade can be undone by hand.
+  fn snapshot_before_migration(conn: &Connection, path: &Path, from_version: i64) -> Result<(), String> {
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let file_name = path
+      .file_name()
+      .and_then(|n| n.to_str())
+      .unwrap_or("cell_culture.db");
+    let snapshot = path.with_file_name(format!("{file_name}.pre-v{LATEST_SCHEMA_VERSION}-from-v{from_version}-{stamp}.bak"));
+    conn
+      .execute("VACUUM INTO ?1", [snapshot.to_string_lossy().to_string()])
+      .map_err(|e| format!("Could not back up the database before upgrading it: {e}"))?;
+    Ok(())
+  }
+
+  /// Applies every migration newer than the database's `user_version`, each in
+  /// its own transaction, and records the new version after each one.
+  pub fn run_migrations(conn: &mut Connection) -> SqliteResult<()> {
+    let current = Self::schema_version(conn)?;
+    for migration in MIGRATIONS.iter().filter(|m| m.version > current) {
+      let tx = conn.transaction()?;
+      (migration.apply)(&tx)?;
+      tx.pragma_update(None, "user_version", migration.version)?;
+      tx.commit()?;
+    }
+    Ok(())
   }
 
   fn configure_connection(conn: &Connection) -> SqliteResult<()> {
@@ -31,7 +100,10 @@ impl Database {
     Ok(())
   }
 
-  fn init_schema(conn: &Connection) -> SqliteResult<()> {
+  /// Migration 1: the schema as it stood before versioned migrations.
+  /// Written with IF NOT EXISTS and column checks so it also upgrades
+  /// unversioned databases created by older builds.
+  fn migration_001_baseline(conn: &Connection) -> SqliteResult<()> {
     conn.execute_batch(
       r#"
       CREATE TABLE IF NOT EXISTS incubators (
@@ -1278,5 +1350,78 @@ mod latest_density_tests {
       0.0,
     );
     assert_eq!(density, 8.0e4);
+  }
+}
+
+#[cfg(test)]
+mod migration_tests {
+  use super::{Database, LATEST_SCHEMA_VERSION};
+  use rusqlite::Connection;
+
+
+  fn cols(conn: &Connection, table: &str) -> Vec<String> {
+    let mut st = conn.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+    st.query_map([], |r| r.get::<_, String>(1)).unwrap().map(|c| c.unwrap()).collect()
+  }
+
+  #[test]
+  fn fresh_database_reaches_latest_version() {
+    let conn = Database::in_memory().unwrap();
+    assert_eq!(Database::schema_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
+    assert!(cols(&conn, "flasks").contains(&"initial_cell_count".to_string()));
+  }
+
+  #[test]
+  fn migrations_are_idempotent() {
+    let mut conn = Database::in_memory().unwrap();
+    Database::run_migrations(&mut conn).unwrap();
+    assert_eq!(Database::schema_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
+  }
+
+  #[test]
+  fn unversioned_legacy_file_is_upgraded_and_snapshotted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cell_culture.db");
+    {
+      let c = Connection::open(&path).unwrap();
+      c.execute_batch(
+        "CREATE TABLE incubators (id TEXT PRIMARY KEY, name TEXT NOT NULL, temperature REAL NOT NULL, description TEXT, created_at TEXT NOT NULL);
+         CREATE TABLE cell_lines (id TEXT PRIMARY KEY, name TEXT NOT NULL, doubling_time REAL NOT NULL, max_density REAL NOT NULL, yellow_alert_threshold REAL NOT NULL, red_alert_threshold REAL NOT NULL, created_at TEXT NOT NULL, UNIQUE(name));
+         CREATE TABLE flasks (id TEXT PRIMARY KEY, incubator_id TEXT NOT NULL, cell_line_id TEXT NOT NULL, passage_number INTEGER NOT NULL, volume REAL NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+         INSERT INTO incubators VALUES ('i1','Inc',37.0,NULL,'2026-01-01');",
+      ).unwrap();
+    }
+    Database::new(&path).unwrap();
+    let c = Connection::open(&path).unwrap();
+    assert_eq!(Database::schema_version(&c).unwrap(), LATEST_SCHEMA_VERSION);
+    assert!(cols(&c, "flasks").contains(&"flask_type".to_string()));
+    let n: i64 = c.query_row("SELECT COUNT(*) FROM incubators", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 1);
+    let snaps: Vec<_> = std::fs::read_dir(dir.path()).unwrap()
+      .filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string())
+      .filter(|n| n.ends_with(".bak")).collect();
+    assert_eq!(snaps.len(), 1, "{snaps:?}");
+    let snap = Connection::open(dir.path().join(&snaps[0])).unwrap();
+    assert_eq!(Database::schema_version(&snap).unwrap(), 0);
+  }
+
+  #[test]
+  fn new_empty_file_gets_no_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cell_culture.db");
+    Database::new(&path).unwrap();
+    Database::new(&path).unwrap();
+    let count = std::fs::read_dir(dir.path()).unwrap().count();
+    assert_eq!(count, 1);
+  }
+
+  #[test]
+  fn newer_schema_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cell_culture.db");
+    Database::new(&path).unwrap();
+    Connection::open(&path).unwrap().pragma_update(None, "user_version", LATEST_SCHEMA_VERSION + 1).unwrap();
+    let err = Database::new(&path).err().expect("must refuse");
+    assert!(err.contains("newer version"), "{err}");
   }
 }
