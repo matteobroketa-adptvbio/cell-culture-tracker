@@ -192,14 +192,17 @@ fn ensure_unique_cell_line_name(
   Ok(())
 }
 
+/// Density recorded by the flask's most recent event. A passage newer than the
+/// last measurement wins: its density is the post-split density, while the
+/// measurement describes the culture before it was split.
 fn current_density_for_flask(conn: &Connection, flask: &Flask) -> Result<f64, String> {
-  if let Some(density) = db::get_latest_measurement_density(conn, &flask.id).map_err(|e| e.to_string())? {
-    return Ok(density);
-  }
-  if let Some(density) = db::get_latest_passage_density(conn, &flask.id).map_err(|e| e.to_string())? {
-    return Ok(density);
-  }
-  Ok(flask.initial_cell_density)
+  let measurement = db::get_latest_measurement(conn, &flask.id).map_err(|e| e.to_string())?;
+  let passage = db::get_latest_passage(conn, &flask.id).map_err(|e| e.to_string())?;
+  Ok(crate::calculations::latest_recorded_density(
+    measurement.as_ref().map(|(t, d)| (t.as_str(), *d)),
+    passage.as_ref().map(|(t, d)| (t.as_str(), *d)),
+    flask.initial_cell_density,
+  ))
 }
 
 fn passage_flask_with_connection(
