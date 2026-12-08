@@ -994,20 +994,27 @@ pub fn delete_measurement(db: &Connection, id: &str) -> SqliteResult<()> {
   Ok(())
 }
 
-pub fn get_latest_measurement_density(
-  db: &Connection,
-  flask_id: &str,
-) -> SqliteResult<Option<f64>> {
-  db.query_row(
-    "SELECT measured_cell_density
+/// Timestamp and density of the most recent record. Timestamps are compared
+/// as instants by the caller; SQL text order only narrows the candidates.
+pub fn get_latest_measurement(db: &Connection, flask_id: &str) -> SqliteResult<Option<(String, f64)>> {
+  let mut stmt = db.prepare(
+    "SELECT timestamp, measured_cell_density
      FROM flask_measurements
-     WHERE flask_id = ?1
-     ORDER BY timestamp DESC
-     LIMIT 1",
-    rusqlite::params![flask_id],
-    |row| row.get(0),
-  )
-  .optional()
+     WHERE flask_id = ?1",
+  )?;
+  let rows = stmt.query_map(rusqlite::params![flask_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+  let mut latest: Option<(String, f64)> = None;
+  for row in rows {
+    let (timestamp, density): (String, f64) = row?;
+    let newer = match &latest {
+      None => true,
+      Some((current, _)) => crate::calculations::is_later(&timestamp, current),
+    };
+    if newer {
+      latest = Some((timestamp, density));
+    }
+  }
+  Ok(latest)
 }
 
 // Passage operations
@@ -1160,17 +1167,27 @@ pub fn get_latest_passage_for_flask(
   .optional()
 }
 
-pub fn get_latest_passage_density(db: &Connection, flask_id: &str) -> SqliteResult<Option<f64>> {
-  db.query_row(
-    "SELECT cell_density_at_passage
+/// Timestamp and density of the most recent record. Timestamps are compared
+/// as instants by the caller; SQL text order only narrows the candidates.
+pub fn get_latest_passage(db: &Connection, flask_id: &str) -> SqliteResult<Option<(String, f64)>> {
+  let mut stmt = db.prepare(
+    "SELECT timestamp, cell_density_at_passage
      FROM flask_passage_history
-     WHERE flask_id = ?1
-     ORDER BY timestamp DESC
-     LIMIT 1",
-    rusqlite::params![flask_id],
-    |row| row.get(0),
-  )
-  .optional()
+     WHERE flask_id = ?1",
+  )?;
+  let rows = stmt.query_map(rusqlite::params![flask_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+  let mut latest: Option<(String, f64)> = None;
+  for row in rows {
+    let (timestamp, density): (String, f64) = row?;
+    let newer = match &latest {
+      None => true,
+      Some((current, _)) => crate::calculations::is_later(&timestamp, current),
+    };
+    if newer {
+      latest = Some((timestamp, density));
+    }
+  }
+  Ok(latest)
 }
 
 // Audit operations
@@ -1229,4 +1246,37 @@ pub fn clear_all_data(db: &Connection) -> SqliteResult<()> {
   db.execute("DELETE FROM incubators", [])?;
   db.execute("DELETE FROM cell_lines", [])?;
   Ok(())
+}
+
+#[cfg(test)]
+mod latest_density_tests {
+  use super::*;
+
+  #[test]
+  fn latest_records_are_chosen_by_instant() {
+    let conn = Database::in_memory().unwrap();
+    conn.execute_batch(
+      "INSERT INTO incubators VALUES ('i', 'Inc', 37.0, NULL, '2026-01-01T00:00:00Z');
+       INSERT INTO cell_lines VALUES ('c', 'HEK', 24.0, 1.0e6, 70.0, 90.0, '2026-01-01T00:00:00Z');
+       INSERT INTO flasks (id, incubator_id, cell_line_id, passage_number, volume, created_at, updated_at)
+         VALUES ('f', 'i', 'c', 1, 10.0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+       INSERT INTO flask_measurements (id, flask_id, timestamp, measured_cell_density, volume)
+         VALUES ('m1', 'f', '2026-01-02T08:00:00Z', 8.0e5, 10.0);
+       INSERT INTO flask_passage_history (id, flask_id, passage_number, timestamp, dilution_factor, cell_density_at_passage, volume)
+         VALUES ('p1', 'f', 2, '2026-01-02T09:00:00.000000000+00:00', 10.0, 8.0e4, 10.0),
+                ('p2', 'f', 3, '2026-01-02T08:30:00+01:00', 10.0, 1.0e6, 10.0);",
+    )
+    .unwrap();
+    let (_, passage_density) = get_latest_passage(&conn, "f").unwrap().unwrap();
+    // p2 is 07:30Z, earlier than p1 at 09:00Z, although its text sorts later.
+    assert_eq!(passage_density, 8.0e4);
+    let measurement = get_latest_measurement(&conn, "f").unwrap();
+    let passage = get_latest_passage(&conn, "f").unwrap();
+    let density = crate::calculations::latest_recorded_density(
+      measurement.as_ref().map(|(t, d)| (t.as_str(), *d)),
+      passage.as_ref().map(|(t, d)| (t.as_str(), *d)),
+      0.0,
+    );
+    assert_eq!(density, 8.0e4);
+  }
 }

@@ -1,75 +1,126 @@
 import { CellLine, FlaskPassageHistory, FlaskMeasurement } from "../types";
 
-/**
- * Calculates density-dependent doubling time based on current density
- * Growth slows as cells approach maximum density
- */
-function getAdjustedDoublingTime(
-  currentDensity: number,
-  cellLine: CellLine
-): number {
-  const maxDensity = cellLine.maxDensity;
+/** Hours after seeding or passaging before cells resume growth. */
+export const POST_PASSAGE_LAG_HOURS = 6;
 
-  // Normalized density ratio (0 to 1)
-  const densityRatio = Math.min(currentDensity / maxDensity, 0.99);
+const MS_PER_HOUR = 60 * 60 * 1000;
 
-  // Doubling time increases exponentially as density approaches max
-  // Formula: doublingTime = baseDT * 2^(densityRatio^2)
-  const adjustedDT = cellLine.doublingTime * Math.pow(2, Math.pow(densityRatio, 2));
+function hoursBetween(from: Date, to: Date): number {
+  return (to.getTime() - from.getTime()) / MS_PER_HOUR;
+}
 
-  return adjustedDT;
+function hasUsableGrowthParameters(cellLine: CellLine): boolean {
+  return (
+    Number.isFinite(cellLine.doublingTime) &&
+    cellLine.doublingTime > 0 &&
+    Number.isFinite(cellLine.maxDensity) &&
+    cellLine.maxDensity > 0
+  );
 }
 
 /**
- * Calculates theoretical cell density at a given time
- * Given exponential growth with density-dependent doubling time
+ * Logistic growth projection.
+ *
+ * At low density the culture doubles every `doublingTime` hours; growth slows
+ * smoothly to zero as density approaches `maxDensity`:
+ *
+ *   N(t) = K / (1 + ((K - N0) / N0) * e^(-r t)),  r = ln 2 / doublingTime
+ *
+ * The closed form is exact for any elapsed time, so results do not depend on
+ * a step size. A recorded density at or above `maxDensity` is returned as is.
+ */
+export function projectDensity(
+  startDensity: number,
+  hoursElapsed: number,
+  cellLine: CellLine,
+): number {
+  if (!Number.isFinite(startDensity) || startDensity <= 0) return Math.max(0, startDensity || 0);
+  if (!Number.isFinite(hoursElapsed) || hoursElapsed <= 0) return startDensity;
+  if (!hasUsableGrowthParameters(cellLine)) return startDensity;
+
+  const capacity = cellLine.maxDensity;
+  if (startDensity >= capacity) return startDensity;
+
+  const rate = Math.LN2 / cellLine.doublingTime;
+  return capacity / (1 + ((capacity - startDensity) / startDensity) * Math.exp(-rate * hoursElapsed));
+}
+
+type DensityAnchor = { time: Date; density: number; lagHours: number };
+
+/**
+ * The record a projection starts from: the most recent measurement or passage
+ * at or before `asOfTime`, else the flask's seeding. Passages and seeding are
+ * followed by a lag; a measurement is not, because it does not disturb the
+ * culture. On a tie the passage wins, since it records the post-split density.
+ */
+function latestAnchor(
+  passages: FlaskPassageHistory[],
+  measurements: FlaskMeasurement[],
+  asOfTime: Date,
+  initialDensity: number,
+  initialTimestamp: Date,
+): DensityAnchor {
+  let anchor: DensityAnchor = {
+    time: new Date(initialTimestamp),
+    density: initialDensity,
+    lagHours: POST_PASSAGE_LAG_HOURS,
+  };
+  const consider = (candidate: DensityAnchor, winsTies: boolean) => {
+    if (candidate.time > asOfTime || Number.isNaN(candidate.time.getTime())) return;
+    if (candidate.time > anchor.time || (winsTies && candidate.time.getTime() === anchor.time.getTime())) {
+      anchor = candidate;
+    }
+  };
+  for (const m of measurements) {
+    consider({ time: new Date(m.timestamp), density: m.measuredCellDensity, lagHours: 0 }, false);
+  }
+  for (const p of passages) {
+    consider(
+      { time: new Date(p.timestamp), density: p.cellDensityAtPassage, lagHours: POST_PASSAGE_LAG_HOURS },
+      true,
+    );
+  }
+  return anchor;
+}
+
+function densityFromAnchor(anchor: DensityAnchor, at: Date, cellLine: CellLine): number {
+  const growingHours = Math.max(0, hoursBetween(anchor.time, at) - anchor.lagHours);
+  return projectDensity(anchor.density, growingHours, cellLine);
+}
+
+/**
+ * Hourly points for the growth chart, from `startTime` to `endTime`.
+ *
+ * Each point is projected from the latest record at or before it, so the
+ * chart matches getCurrentDensity. Pass the flask's passages: its stored
+ * initial density is overwritten by every passage, so without them the chart
+ * would start from the wrong density. When passages exist, points before the
+ * first recorded event are omitted because the seeding density is no longer
+ * known.
  */
 export function calculateTheoreticalGrowth(
   cellLine: CellLine,
   startTime: Date,
   startDensity: number,
   endTime: Date,
-  measurements?: FlaskMeasurement[]
+  measurements: FlaskMeasurement[] = [],
+  passages: FlaskPassageHistory[] = [],
 ): { timestamp: Date; density: number }[] {
   const result: { timestamp: Date; density: number }[] = [];
-  const timeStepMinutes = 60; // Calculate every hour
-  const timeStepMs = timeStepMinutes * 60 * 1000;
+  const stepMs = MS_PER_HOUR;
 
-  let currentTime = new Date(startTime);
-  let currentDensity = startDensity;
+  let firstKnown = new Date(startTime);
+  if (passages.length > 0) {
+    const eventTimes = [...passages.map((p) => p.timestamp), ...measurements.map((m) => m.timestamp)]
+      .map((t) => new Date(t).getTime())
+      .filter((t) => !Number.isNaN(t));
+    firstKnown = new Date(Math.min(...eventTimes));
+  }
 
-  // If measurements exist, use them as reset points
-  const sortedMeasurements = measurements?.slice().sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-  ) || [];
-
-  let measurementIndex = 0;
-  let nextMeasurement = sortedMeasurements[measurementIndex];
-
-  while (currentTime <= endTime) {
-    // Check if we've passed a measurement point
-    if (nextMeasurement && currentTime > new Date(nextMeasurement.timestamp)) {
-      currentDensity = nextMeasurement.measuredCellDensity;
-      measurementIndex++;
-      nextMeasurement = sortedMeasurements[measurementIndex];
-    }
-
-    result.push({
-      timestamp: new Date(currentTime),
-      density: currentDensity,
-    });
-
-    // Calculate growth for next time step
-    const doublingTime = getAdjustedDoublingTime(currentDensity, cellLine);
-    const timeStepHours = timeStepMs / (60 * 60 * 1000);
-
-    // Exponential growth: N(t) = N0 * 2^(t/DT)
-    currentDensity = currentDensity * Math.pow(2, timeStepHours / doublingTime);
-
-    // Don't exceed max density
-    currentDensity = Math.min(currentDensity, cellLine.maxDensity);
-
-    currentTime = new Date(currentTime.getTime() + timeStepMs);
+  for (let t = firstKnown.getTime(); t <= endTime.getTime(); t += stepMs) {
+    const at = new Date(t);
+    const anchor = latestAnchor(passages, measurements, at, startDensity, startTime);
+    result.push({ timestamp: at, density: densityFromAnchor(anchor, at, cellLine) });
   }
 
   return result;
@@ -97,7 +148,8 @@ export function getFlaskStatus(
 }
 
 /**
- * Calculates current cell density at a specific time
+ * Projected cell density at `asOfTime`, starting from the flask's most recent
+ * record (measurement, passage, or seeding).
  */
 export function getCurrentDensity(
   cellLine: CellLine,
@@ -107,52 +159,8 @@ export function getCurrentDensity(
   initialDensity: number,
   initialTimestamp: Date
 ): number {
-  // Find the most recent measurement or passage before asOfTime
-  const relevantMeasurements = measurements.filter(
-    (m) => new Date(m.timestamp) <= asOfTime
-  );
-  const relevantPassages = passages.filter(
-    (p) => new Date(p.timestamp) <= asOfTime
-  );
-
-  let startTime: Date = new Date(initialTimestamp);
-  let startDensity: number = initialDensity;
-
-  // Use most recent measurement
-  if (relevantMeasurements.length > 0) {
-    const lastMeasurement = relevantMeasurements.slice().sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    )[0];
-    startTime = new Date(lastMeasurement.timestamp);
-    startDensity = lastMeasurement.measuredCellDensity;
-  }
-  // Fallback to last passage
-  else if (relevantPassages.length > 0) {
-    const lastPassage = relevantPassages.slice().sort(
-      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    )[0];
-    startTime = new Date(lastPassage.timestamp);
-    startDensity = lastPassage.cellDensityAtPassage;
-  }
-
-  // Calculate growth from start point to asOfTime
-  const timeElapsedHours =
-    (asOfTime.getTime() - startTime.getTime()) / (60 * 60 * 1000);
-
-  // Account for lag after passage (6-hour lag)
-  const effectiveTimeElapsed = Math.max(0, timeElapsedHours - 6);
-
-  // Iteratively calculate density accounting for density-dependent doubling time
-  let currentDensity = startDensity;
-  const timeStepHours = 1;
-
-  for (let t = 0; t < effectiveTimeElapsed; t += timeStepHours) {
-    const doublingTime = getAdjustedDoublingTime(currentDensity, cellLine);
-    currentDensity = currentDensity * Math.pow(2, timeStepHours / doublingTime);
-    currentDensity = Math.min(currentDensity, cellLine.maxDensity);
-  }
-
-  return currentDensity;
+  const anchor = latestAnchor(passages, measurements, asOfTime, initialDensity, initialTimestamp);
+  return densityFromAnchor(anchor, asOfTime, cellLine);
 }
 
 /**
@@ -191,8 +199,10 @@ export function getLatestRecordedVolume(
 }
 
 /**
- * Estimates hours required to reach a target density from current density.
- * Returns null when target is unreachable within maxHours.
+ * Hours of growth needed to go from `currentDensity` to `targetDensity` under
+ * the logistic model (closed form, no stepping). Returns 0 when the target is
+ * already reached, and null when it cannot be reached within `maxHours`:
+ * at or above `maxDensity` the logistic curve never arrives.
  */
 export function estimateHoursToDensity(
   currentDensity: number,
@@ -206,25 +216,17 @@ export function estimateHoursToDensity(
   if (targetDensity <= currentDensity) {
     return 0;
   }
-
-  let density = Math.max(currentDensity, 1);
-  let elapsed = 0;
-  const stepHours = 0.5;
-
-  while (elapsed <= maxHours) {
-    const doublingTime = getAdjustedDoublingTime(density, cellLine);
-    density = density * Math.pow(2, stepHours / doublingTime);
-    density = Math.min(density, cellLine.maxDensity);
-    elapsed += stepHours;
-
-    if (density >= targetDensity) {
-      return elapsed;
-    }
-
-    if (density >= cellLine.maxDensity) {
-      break;
-    }
+  if (currentDensity <= 0 || !hasUsableGrowthParameters(cellLine)) {
+    return null;
+  }
+  const capacity = cellLine.maxDensity;
+  if (targetDensity >= capacity) {
+    return null;
   }
 
-  return null;
+  const rate = Math.LN2 / cellLine.doublingTime;
+  const hours =
+    Math.log((targetDensity * (capacity - currentDensity)) / (currentDensity * (capacity - targetDensity))) / rate;
+
+  return hours <= maxHours ? hours : null;
 }

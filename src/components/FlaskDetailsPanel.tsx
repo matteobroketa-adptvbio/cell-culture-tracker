@@ -168,8 +168,9 @@ export default function FlaskDetailsPanel({
       flask.initialCellDensity,
       new Date(),
       sortedMeasurements,
+      sortedPassages,
     );
-  }, [cellLine, flask.createdAt, flask.initialCellDensity, sortedMeasurements]);
+  }, [cellLine, flask.createdAt, flask.initialCellDensity, sortedMeasurements, sortedPassages]);
 
   const qualityWarnings = useMemo(() => {
     const warnings: { id: string; severity: "warning" | "critical"; message: string }[] = [];
