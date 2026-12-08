@@ -141,13 +141,14 @@ The browser checks cover migration and restart, conflict choices, recovery downl
 npm run tauri:build
 ```
 
-## macOS Easy Install (Unsigned DMG)
+## Releases (Unsigned DMG, MSI and NSIS)
 
-The repo now includes a release workflow at:
+The release workflow at `.github/workflows/release.yml` builds a universal
+macOS `.dmg` and Windows `.msi` and NSIS `-setup.exe` installers from the
+tagged commit, and uploads them to GitHub Releases.
 
-- `.github/workflows/release-macos.yml`
-
-It builds a universal macOS app and uploads an unsigned `.dmg` to GitHub Releases.
+Installers are never committed to the repository: anyone can check that a
+release asset was built from the source at its tag by reading the workflow run.
 
 This is the fastest path to distribution with no Apple Developer setup.
 
@@ -158,8 +159,8 @@ This is the fastest path to distribution with no Apple Developer setup.
 
 ### Release Usage
 
-- Push a version tag like `v0.1.1`, or run `release-macos-easy` manually and provide `release_tag`.
-- The workflow creates/updates that tag's GitHub Release and uploads the DMG.
+- Push a version tag like `v0.1.1`, or run the `release` workflow manually and provide `release_tag`.
+- The workflow creates/updates that tag's GitHub Release and uploads the installers.
 
 ### End-User Install Instructions (macOS)
 

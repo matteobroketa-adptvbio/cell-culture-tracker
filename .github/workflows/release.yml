@@ -1,4 +1,4 @@
-name: release-macos-easy
+name: release
 
 on:
   workflow_dispatch:
@@ -52,3 +52,37 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target universal-apple-darwin --bundles dmg
+
+  windows-release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Build Unsigned Windows Installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseName: "Cell Culture Tracker ${{ env.RELEASE_TAG }}"
+          releaseBody: "Unsigned installers. Built by CI from the tagged commit."
+          releaseDraft: false
+          prerelease: false
+          args: --bundles msi,nsis

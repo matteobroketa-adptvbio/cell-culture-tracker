@@ -3,3 +3,19 @@ dist
 target
 src-tauri/target
 cell_culture.db
+
+# Build outputs and installers: publish through GitHub Releases, never commit
+exports/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+
+# Local dev logs
+*.log
+
+# Local databases and backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
