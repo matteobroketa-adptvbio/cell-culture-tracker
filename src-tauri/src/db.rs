@@ -11,10 +11,16 @@ struct Migration {
 }
 
 /// Append new migrations here; never edit or reorder one that has shipped.
-const MIGRATIONS: &[Migration] = &[Migration {
-  version: 1,
-  apply: Database::migration_001_baseline,
-}];
+const MIGRATIONS: &[Migration] = &[
+  Migration {
+    version: 1,
+    apply: Database::migration_001_baseline,
+  },
+  Migration {
+    version: 2,
+    apply: Database::migration_002_audit_hash_chain,
+  },
+];
 
 pub const LATEST_SCHEMA_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].version;
 
@@ -255,6 +261,55 @@ impl Database {
       "TEXT",
     )?;
 
+    Ok(())
+  }
+
+  /// Migration 2: make the audit trail tamper-evident.
+  ///
+  /// Adds a sequence number and a SHA-256 hash chain to audit_events,
+  /// backfills the chain over existing events in timestamp order, and adds
+  /// triggers that reject UPDATE and DELETE on the table.
+  fn migration_002_audit_hash_chain(conn: &Connection) -> SqliteResult<()> {
+    Self::ensure_column(conn, "audit_events", "seq", "INTEGER")?;
+    Self::ensure_column(conn, "audit_events", "prev_hash", "TEXT")?;
+    Self::ensure_column(conn, "audit_events", "hash", "TEXT")?;
+
+    let existing: Vec<AuditEvent> = {
+      let mut stmt = conn.prepare(
+        "SELECT id, timestamp, action, entity_type, entity_id, operator_initials, details
+         FROM audit_events ORDER BY timestamp ASC, id ASC",
+      )?;
+      let rows = stmt.query_map([], audit_event_from_row)?;
+      rows.collect::<SqliteResult<_>>()?
+    };
+    let mut prev = AUDIT_GENESIS_HASH.to_string();
+    for (index, event) in existing.iter().enumerate() {
+      let seq = index as i64 + 1;
+      let hash = audit_event_hash(&prev, seq, event);
+      conn.execute(
+        "UPDATE audit_events SET seq = ?1, prev_hash = ?2, hash = ?3 WHERE id = ?4",
+        rusqlite::params![seq, &prev, &hash, &event.id],
+      )?;
+      prev = hash;
+    }
+
+    conn.execute_batch(
+      r#"
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_events_seq ON audit_events(seq);
+
+      CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+      BEFORE UPDATE ON audit_events
+      BEGIN
+        SELECT RAISE(ABORT, 'audit_events is append-only');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+      BEFORE DELETE ON audit_events
+      BEGIN
+        SELECT RAISE(ABORT, 'audit_events is append-only');
+      END;
+      "#,
+    )?;
     Ok(())
   }
 
@@ -1263,12 +1318,73 @@ pub fn get_latest_passage(db: &Connection, flask_id: &str) -> SqliteResult<Optio
 }
 
 // Audit operations
+//
+// The audit trail is an append-only hash chain. Each event stores the hash of
+// the event before it, and its own hash covers that link plus every field of
+// the event. Editing, deleting or reordering any stored event breaks the chain
+// from that point on, which verify_audit_chain reports.
+//
+// This makes tampering evident, not impossible: anyone who can write to the
+// SQLite file can drop the triggers and rebuild the chain. Recording the chain
+// head somewhere else (an exported report, a second system) closes that gap.
+
+pub const AUDIT_GENESIS_HASH: &str =
+  "0000000000000000000000000000000000000000000000000000000000000000";
+
+fn audit_event_from_row(row: &rusqlite::Row<'_>) -> SqliteResult<AuditEvent> {
+  Ok(AuditEvent {
+    id: row.get(0)?,
+    timestamp: row.get(1)?,
+    action: row.get(2)?,
+    entity_type: row.get(3)?,
+    entity_id: row.get(4)?,
+    operator_initials: row.get(5)?,
+    details: row.get(6)?,
+  })
+}
+
+/// SHA-256 over a JSON array of the link and the event's fields. JSON keeps
+/// the encoding unambiguous: no field value can imitate a separator.
+pub fn audit_event_hash(prev_hash: &str, seq: i64, event: &AuditEvent) -> String {
+  use sha2::{Digest, Sha256};
+  let canonical = serde_json::json!([
+    prev_hash,
+    seq,
+    event.id,
+    event.timestamp,
+    event.action,
+    event.entity_type,
+    event.entity_id,
+    event.operator_initials,
+    event.details,
+  ])
+  .to_string();
+  let digest = Sha256::digest(canonical.as_bytes());
+  digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn audit_chain_head(db: &Connection) -> SqliteResult<(i64, String)> {
+  db.query_row(
+    "SELECT seq, hash FROM audit_events WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1",
+    [],
+    |row| Ok((row.get(0)?, row.get(1)?)),
+  )
+  .optional()
+  .map(|head| head.unwrap_or((0, AUDIT_GENESIS_HASH.to_string())))
+}
+
+/// Appends an event to the chain. The unique index on seq makes a concurrent
+/// writer that read the same head fail instead of forking the chain.
 pub fn add_audit_event(db: &Connection, event: &AuditEvent) -> SqliteResult<()> {
+  let (head_seq, head_hash) = audit_chain_head(db)?;
+  let seq = head_seq + 1;
+  let hash = audit_event_hash(&head_hash, seq, event);
   db.execute(
     "INSERT INTO audit_events (
-      id, timestamp, action, entity_type, entity_id, operator_initials, details
+      id, timestamp, action, entity_type, entity_id, operator_initials, details,
+      seq, prev_hash, hash
     )
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     rusqlite::params![
       &event.id,
       &event.timestamp,
@@ -1276,40 +1392,102 @@ pub fn add_audit_event(db: &Connection, event: &AuditEvent) -> SqliteResult<()> 
       &event.entity_type,
       &event.entity_id,
       &event.operator_initials,
-      &event.details
+      &event.details,
+      seq,
+      &head_hash,
+      &hash
     ],
   )?;
   Ok(())
 }
 
+pub fn audit_event_exists(db: &Connection, id: &str) -> SqliteResult<bool> {
+  db.query_row("SELECT 1 FROM audit_events WHERE id = ?1", [id], |_| Ok(()))
+    .optional()
+    .map(|found| found.is_some())
+}
+
+/// Events in the order they were appended to the chain.
 pub fn get_audit_events(db: &Connection) -> SqliteResult<Vec<AuditEvent>> {
   let mut stmt = db.prepare(
     "SELECT id, timestamp, action, entity_type, entity_id, operator_initials, details
      FROM audit_events
-     ORDER BY timestamp ASC",
+     ORDER BY seq ASC",
   )?;
-
-  let rows = stmt.query_map([], |row| {
-    Ok(AuditEvent {
-      id: row.get(0)?,
-      timestamp: row.get(1)?,
-      action: row.get(2)?,
-      entity_type: row.get(3)?,
-      entity_id: row.get(4)?,
-      operator_initials: row.get(5)?,
-      details: row.get(6)?,
-    })
-  })?;
-
-  let mut result = vec![];
-  for row in rows {
-    result.push(row?);
-  }
-  Ok(result)
+  let rows = stmt.query_map([], audit_event_from_row)?;
+  rows.collect()
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditChainReport {
+  pub valid: bool,
+  pub event_count: i64,
+  pub head_hash: String,
+  /// First sequence number whose stored link or hash does not match.
+  pub first_invalid_seq: Option<i64>,
+  pub problem: Option<String>,
+}
+
+/// Recomputes the whole chain from the genesis hash.
+pub fn verify_audit_chain(db: &Connection) -> SqliteResult<AuditChainReport> {
+  let mut stmt = db.prepare(
+    "SELECT id, timestamp, action, entity_type, entity_id, operator_initials, details,
+            seq, prev_hash, hash
+     FROM audit_events
+     ORDER BY seq ASC",
+  )?;
+  let rows = stmt.query_map([], |row| {
+    Ok((
+      audit_event_from_row(row)?,
+      row.get::<_, Option<i64>>(7)?,
+      row.get::<_, Option<String>>(8)?,
+      row.get::<_, Option<String>>(9)?,
+    ))
+  })?;
+
+  let mut expected_prev = AUDIT_GENESIS_HASH.to_string();
+  let mut expected_seq = 1_i64;
+  let mut count = 0_i64;
+  for row in rows {
+    let (event, seq, prev_hash, hash) = row?;
+    count += 1;
+    let fail = |problem: String| AuditChainReport {
+      valid: false,
+      event_count: count,
+      head_hash: expected_prev.clone(),
+      first_invalid_seq: seq.or(Some(expected_seq)),
+      problem: Some(problem),
+    };
+    let Some(seq) = seq else {
+      return Ok(fail(format!("event {} has no sequence number", event.id)));
+    };
+    if seq != expected_seq {
+      return Ok(fail(format!("expected sequence {expected_seq}, found {seq}")));
+    }
+    if prev_hash.as_deref() != Some(expected_prev.as_str()) {
+      return Ok(fail(format!("event {} does not link to the event before it", event.id)));
+    }
+    let recomputed = audit_event_hash(&expected_prev, seq, &event);
+    if hash.as_deref() != Some(recomputed.as_str()) {
+      return Ok(fail(format!("event {} was changed after it was recorded", event.id)));
+    }
+    expected_prev = recomputed;
+    expected_seq += 1;
+  }
+
+  Ok(AuditChainReport {
+    valid: true,
+    event_count: count,
+    head_hash: expected_prev,
+    first_invalid_seq: None,
+    problem: None,
+  })
+}
+
+/// Clears operational data before a full restore. The audit trail is kept:
+/// a restore is itself an audited action, not a way to replace history.
 pub fn clear_all_data(db: &Connection) -> SqliteResult<()> {
-  db.execute("DELETE FROM audit_events", [])?;
   db.execute("DELETE FROM plate_wells", [])?;
   db.execute("DELETE FROM plates", [])?;
   db.execute("DELETE FROM flask_measurements", [])?;
@@ -1423,5 +1601,115 @@ mod migration_tests {
     Connection::open(&path).unwrap().pragma_update(None, "user_version", LATEST_SCHEMA_VERSION + 1).unwrap();
     let err = Database::new(&path).err().expect("must refuse");
     assert!(err.contains("newer version"), "{err}");
+  }
+}
+
+#[cfg(test)]
+mod audit_chain_tests {
+  use super::*;
+
+  fn event(id: &str, ts: &str) -> AuditEvent {
+    AuditEvent {
+      id: id.to_string(),
+      timestamp: ts.to_string(),
+      action: "create".to_string(),
+      entity_type: "flask".to_string(),
+      entity_id: format!("flask-{id}"),
+      operator_initials: Some("MB".to_string()),
+      details: None,
+    }
+  }
+
+  fn seeded() -> Connection {
+    let conn = Database::in_memory().unwrap();
+    for (i, ts) in ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"].iter().enumerate() {
+      add_audit_event(&conn, &event(&format!("e{i}"), ts)).unwrap();
+    }
+    conn
+  }
+
+  #[test]
+  fn appended_events_form_a_valid_chain() {
+    let conn = seeded();
+    let report = verify_audit_chain(&conn).unwrap();
+    assert!(report.valid, "{report:?}");
+    assert_eq!(report.event_count, 3);
+    assert_ne!(report.head_hash, AUDIT_GENESIS_HASH);
+  }
+
+  #[test]
+  fn empty_chain_is_valid() {
+    let conn = Database::in_memory().unwrap();
+    let report = verify_audit_chain(&conn).unwrap();
+    assert!(report.valid);
+    assert_eq!(report.head_hash, AUDIT_GENESIS_HASH);
+  }
+
+  #[test]
+  fn update_and_delete_are_rejected() {
+    let conn = seeded();
+    let update = conn.execute("UPDATE audit_events SET action = 'delete' WHERE id = 'e1'", []);
+    assert!(update.unwrap_err().to_string().contains("append-only"));
+    let delete = conn.execute("DELETE FROM audit_events WHERE id = 'e1'", []);
+    assert!(delete.unwrap_err().to_string().contains("append-only"));
+    assert!(verify_audit_chain(&conn).unwrap().valid);
+  }
+
+  #[test]
+  fn edit_with_triggers_dropped_is_detected() {
+    let conn = seeded();
+    conn.execute_batch("DROP TRIGGER audit_events_no_update;").unwrap();
+    conn.execute("UPDATE audit_events SET operator_initials = 'XX' WHERE id = 'e1'", []).unwrap();
+    let report = verify_audit_chain(&conn).unwrap();
+    assert!(!report.valid);
+    assert_eq!(report.first_invalid_seq, Some(2));
+  }
+
+  #[test]
+  fn deletion_with_triggers_dropped_is_detected() {
+    let conn = seeded();
+    conn.execute_batch("DROP TRIGGER audit_events_no_delete;").unwrap();
+    conn.execute("DELETE FROM audit_events WHERE id = 'e1'", []).unwrap();
+    let report = verify_audit_chain(&conn).unwrap();
+    assert!(!report.valid);
+    assert_eq!(report.first_invalid_seq, Some(3));
+  }
+
+  #[test]
+  fn clear_all_data_keeps_the_audit_trail() {
+    let conn = seeded();
+    clear_all_data(&conn).unwrap();
+    assert_eq!(get_audit_events(&conn).unwrap().len(), 3);
+    assert!(verify_audit_chain(&conn).unwrap().valid);
+  }
+
+  #[test]
+  fn concurrent_writer_with_stale_head_cannot_fork_the_chain() {
+    let conn = seeded();
+    let stale = event("fork", "2026-01-04T00:00:00Z");
+    let hash = audit_event_hash(AUDIT_GENESIS_HASH, 3, &stale);
+    let forked = conn.execute(
+      "INSERT INTO audit_events (id, timestamp, action, entity_type, entity_id, seq, prev_hash, hash)
+       VALUES ('fork', '2026-01-04', 'create', 'flask', 'f', 3, ?1, ?2)",
+      rusqlite::params![AUDIT_GENESIS_HASH, hash],
+    );
+    assert!(forked.is_err());
+  }
+
+  #[test]
+  fn legacy_events_are_backfilled_in_timestamp_order() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    Database::configure_connection(&conn).unwrap();
+    conn.execute_batch(
+      "CREATE TABLE audit_events (id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, action TEXT NOT NULL,
+         entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, operator_initials TEXT, details TEXT);
+       INSERT INTO audit_events VALUES ('late', '2026-02-01', 'delete', 'flask', 'f1', NULL, NULL);
+       INSERT INTO audit_events VALUES ('early', '2026-01-01', 'create', 'flask', 'f1', 'MB', 'x');",
+    )
+    .unwrap();
+    Database::run_migrations(&mut conn).unwrap();
+    let ids: Vec<String> = get_audit_events(&conn).unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec!["early", "late"]);
+    assert!(verify_audit_chain(&conn).unwrap().valid);
   }
 }

@@ -1,4 +1,5 @@
 import {
+  AuditChainReport,
   AuditEvent,
   BackupPayload,
   CellLine,
@@ -843,6 +844,18 @@ const createMockInvoke = (): InvokeFn => {
       case "get_audit_events":
         return getMockAuditEvents();
 
+      case "verify_audit_chain": {
+        // Browser mock storage keeps no hash chain; report that honestly.
+        const report: AuditChainReport = {
+          valid: false,
+          eventCount: getMockAuditEvents().length,
+          headHash: "",
+          firstInvalidSeq: null,
+          problem: "Browser mock mode does not keep a verifiable audit chain.",
+        };
+        return report;
+      }
+
       case "export_backup": {
         const payload: BackupPayload = {
           version: "1",
@@ -1357,6 +1370,11 @@ export async function exportToCSV(): Promise<string> {
 
 export async function getAuditEvents(): Promise<AuditEvent[]> {
   return invoke("get_audit_events");
+}
+
+/** Recomputes the desktop audit hash chain and reports the first break, if any. */
+export async function verifyAuditChain(): Promise<AuditChainReport> {
+  return invoke("verify_audit_chain");
 }
 
 export async function exportBackup(): Promise<BackupPayload> {
