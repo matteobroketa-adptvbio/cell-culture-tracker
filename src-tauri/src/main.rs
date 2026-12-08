@@ -28,7 +28,7 @@ fn main() {
       std::fs::create_dir_all(&app_data_dir)?;
       let db_path = app_data_dir.join("cell_culture.db");
 
-      Database::new(&db_path).expect("Failed to initialize database");
+      Database::new(&db_path)?;
       let state = app.state::<AppState>();
       *state.db_path.lock().expect("Failed to lock app state") = Some(db_path);
 
