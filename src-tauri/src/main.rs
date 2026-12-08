@@ -22,7 +22,6 @@ pub struct AppState {
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_shell::init())
-    .plugin(tauri_plugin_fs::init())
     .manage(AppState::default())
     .setup(|app| {
       let app_data_dir = app.path().app_data_dir()?;
