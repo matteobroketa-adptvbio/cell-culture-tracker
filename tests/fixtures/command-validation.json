@@ -1,0 +1,733 @@
+{
+  "//": "Command inputs both the Rust backend and the browser mock must accept or reject with the same message. Used by tests/validation.test.cjs and the contract test in src-tauri/src/commands.rs.",
+  "cases": [
+    {
+      "command": "create_incubator",
+      "args": {
+        "name": "Main",
+        "temperature": 37,
+        "description": null
+      },
+      "error": null
+    },
+    {
+      "command": "update_incubator",
+      "args": {
+        "id": "i",
+        "name": "Main",
+        "temperature": 37,
+        "description": null
+      },
+      "error": null
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": null
+    },
+    {
+      "command": "update_cell_line",
+      "args": {
+        "id": "c",
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": null
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": null
+    },
+    {
+      "command": "update_flask_name",
+      "args": {
+        "id": "f",
+        "flaskName": "F1"
+      },
+      "error": null
+    },
+    {
+      "command": "update_flask_medium",
+      "args": {
+        "id": "f",
+        "medium": "DMEM"
+      },
+      "error": null
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": "P1",
+        "format": 96,
+        "isMixed": false,
+        "primaryCellLineId": "c"
+      },
+      "error": null
+    },
+    {
+      "command": "set_plate_wells",
+      "args": {
+        "plateId": "p",
+        "wellKeys": [
+          "A1"
+        ],
+        "cellLineId": "c",
+        "seedingDensity": 1000
+      },
+      "error": null
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": null
+    },
+    {
+      "command": "edit_measurement",
+      "args": {
+        "id": "m",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": null
+    },
+    {
+      "command": "passage_flask",
+      "args": {
+        "flaskId": "f",
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": null
+    },
+    {
+      "command": "batch_passage_flasks",
+      "args": {
+        "flaskIds": [
+          "f"
+        ],
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": null
+    },
+    {
+      "command": "edit_passage",
+      "args": {
+        "id": "p",
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": null
+    },
+    {
+      "command": "create_incubator",
+      "args": {
+        "name": "  ",
+        "temperature": 37,
+        "description": null
+      },
+      "error": "Incubator name is required"
+    },
+    {
+      "command": "create_incubator",
+      "args": {
+        "name": "Main",
+        "temperature": 61,
+        "description": null
+      },
+      "error": "Temperature must be between 0 and 60°C"
+    },
+    {
+      "command": "create_incubator",
+      "args": {
+        "name": "Main",
+        "temperature": -1,
+        "description": null
+      },
+      "error": "Temperature must be between 0 and 60°C"
+    },
+    {
+      "command": "update_incubator",
+      "args": {
+        "id": "",
+        "name": "Main",
+        "temperature": 37,
+        "description": null
+      },
+      "error": "Incubator id is required"
+    },
+    {
+      "command": "update_incubator",
+      "args": {
+        "id": "i",
+        "name": "Main",
+        "temperature": 100,
+        "description": null
+      },
+      "error": "Temperature must be between 0 and 60°C"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": "Cell line name is required"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 0,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": "Doubling time must be greater than 0"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": -5,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": "Max density must be greater than 0"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 201,
+        "redAlertThreshold": 90
+      },
+      "error": "Yellow alert threshold must be between 0 and 200"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": -1
+      },
+      "error": "Red alert threshold must be between 0 and 200"
+    },
+    {
+      "command": "create_cell_line",
+      "args": {
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 95,
+        "redAlertThreshold": 90
+      },
+      "error": "Yellow alert threshold cannot exceed red alert threshold"
+    },
+    {
+      "command": "update_cell_line",
+      "args": {
+        "id": " ",
+        "name": "HEK293",
+        "doublingTime": 24,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": "Cell line id is required"
+    },
+    {
+      "command": "update_cell_line",
+      "args": {
+        "id": "c",
+        "name": "HEK293",
+        "doublingTime": -2,
+        "maxDensity": 1000000,
+        "yellowAlertThreshold": 70,
+        "redAlertThreshold": 90
+      },
+      "error": "Doubling time must be greater than 0"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Incubator id and cell line id are required"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 0,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Volume must be greater than 0"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": -1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Passage number cannot be negative"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": -1,
+        "initialCellCount": 1000000
+      },
+      "error": "Initial cell density cannot be negative"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": -1
+      },
+      "error": "Initial cell count cannot be negative"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "flaskType": "T75",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Flask name must be 80 characters or fewer"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T75",
+        "medium": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Medium must be 80 characters or fewer"
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "F1",
+        "flaskType": "T999",
+        "medium": "DMEM",
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": "Flask type must be one of: T25, T75, T150"
+    },
+    {
+      "command": "update_flask_name",
+      "args": {
+        "id": "",
+        "flaskName": "F1"
+      },
+      "error": "Flask id is required"
+    },
+    {
+      "command": "update_flask_name",
+      "args": {
+        "id": "f",
+        "flaskName": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": "Flask name must be 80 characters or fewer"
+    },
+    {
+      "command": "update_flask_medium",
+      "args": {
+        "id": "f",
+        "medium": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+      },
+      "error": "Medium must be 80 characters or fewer"
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "",
+        "name": "P1",
+        "format": 96,
+        "isMixed": false,
+        "primaryCellLineId": "c"
+      },
+      "error": "Incubator id is required"
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": " ",
+        "format": 96,
+        "isMixed": false,
+        "primaryCellLineId": "c"
+      },
+      "error": "Plate name is required"
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "format": 96,
+        "isMixed": false,
+        "primaryCellLineId": "c"
+      },
+      "error": "Plate name must be 80 characters or fewer"
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": "P1",
+        "format": 7,
+        "isMixed": false,
+        "primaryCellLineId": "c"
+      },
+      "error": "Plate format must be one of: 6, 12, 24, 36, 48, 96"
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": "P1",
+        "format": 96,
+        "isMixed": false,
+        "primaryCellLineId": null
+      },
+      "error": "Primary cell line is required when plate is not mixed"
+    },
+    {
+      "command": "set_plate_wells",
+      "args": {
+        "plateId": "",
+        "wellKeys": [
+          "A1"
+        ],
+        "cellLineId": "c",
+        "seedingDensity": 1000
+      },
+      "error": "Plate id is required"
+    },
+    {
+      "command": "set_plate_wells",
+      "args": {
+        "plateId": "p",
+        "wellKeys": [],
+        "cellLineId": "c",
+        "seedingDensity": 1000
+      },
+      "error": "At least one well key is required"
+    },
+    {
+      "command": "set_plate_wells",
+      "args": {
+        "plateId": "p",
+        "wellKeys": [
+          "A1"
+        ],
+        "cellLineId": "c",
+        "seedingDensity": -1
+      },
+      "error": "Seeding density cannot be negative"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": "Flask id is required"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": -1,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": "Measured cell density cannot be negative"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": 500000,
+        "volume": 0,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": "Volume must be greater than 0"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "A B",
+        "notes": null
+      },
+      "error": "Operator initials can only contain letters, numbers, '-' or '_'"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "ABCDEFGHIJKLM",
+        "notes": null
+      },
+      "error": "Operator initials must be 12 characters or fewer"
+    },
+    {
+      "command": "edit_measurement",
+      "args": {
+        "id": "",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": "Measurement id is required"
+    },
+    {
+      "command": "edit_measurement",
+      "args": {
+        "id": "m",
+        "measuredCellDensity": -3,
+        "volume": 10,
+        "operatorInitials": "AB",
+        "notes": null
+      },
+      "error": "Measured cell density cannot be negative"
+    },
+    {
+      "command": "passage_flask",
+      "args": {
+        "flaskId": "",
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "Flask id is required"
+    },
+    {
+      "command": "passage_flask",
+      "args": {
+        "flaskId": "f",
+        "dilutionFactor": 0,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "Dilution factor must be greater than 0"
+    },
+    {
+      "command": "passage_flask",
+      "args": {
+        "flaskId": "f",
+        "dilutionFactor": 10,
+        "volume": -1,
+        "operatorInitials": "AB"
+      },
+      "error": "Volume must be greater than 0"
+    },
+    {
+      "command": "passage_flask",
+      "args": {
+        "flaskId": "f",
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "A!"
+      },
+      "error": "Operator initials can only contain letters, numbers, '-' or '_'"
+    },
+    {
+      "command": "batch_passage_flasks",
+      "args": {
+        "flaskIds": [],
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "At least one flask id is required"
+    },
+    {
+      "command": "batch_passage_flasks",
+      "args": {
+        "flaskIds": [
+          " "
+        ],
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "Flask ids cannot be blank"
+    },
+    {
+      "command": "batch_passage_flasks",
+      "args": {
+        "flaskIds": [
+          "f"
+        ],
+        "dilutionFactor": 0,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "Dilution factor must be greater than 0"
+    },
+    {
+      "command": "edit_passage",
+      "args": {
+        "id": "",
+        "dilutionFactor": 10,
+        "volume": 10,
+        "operatorInitials": "AB"
+      },
+      "error": "Passage id is required"
+    },
+    {
+      "command": "edit_passage",
+      "args": {
+        "id": "p",
+        "dilutionFactor": 10,
+        "volume": 0,
+        "operatorInitials": "AB"
+      },
+      "error": "Volume must be greater than 0"
+    },
+    {
+      "command": "add_measurement",
+      "args": {
+        "flaskId": "f",
+        "measuredCellDensity": 500000,
+        "volume": 10,
+        "operatorInitials": " ab-1 ",
+        "notes": null
+      },
+      "error": null
+    },
+    {
+      "command": "create_flask",
+      "args": {
+        "incubatorId": "i",
+        "cellLineId": "c",
+        "flaskName": "   ",
+        "flaskType": "T75",
+        "medium": null,
+        "volume": 10,
+        "passageNumber": 1,
+        "initialCellDensity": 100000,
+        "initialCellCount": 1000000
+      },
+      "error": null
+    },
+    {
+      "command": "create_plate",
+      "args": {
+        "incubatorId": "i",
+        "name": "P1",
+        "format": 96,
+        "isMixed": true,
+        "primaryCellLineId": null
+      },
+      "error": null
+    }
+  ]
+}
