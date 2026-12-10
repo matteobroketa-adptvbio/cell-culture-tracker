@@ -335,10 +335,9 @@ pub fn create_incubator(
   let incubator = Incubator::new(name.trim().to_string(), temperature, normalize_optional_text(description));
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  db::create_incubator(&conn, &incubator).map_err(|e| e.to_string())?;
+  db::create_incubator(&tx, &incubator).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "create",
     "incubator",
     &incubator.id,
@@ -367,14 +366,13 @@ pub fn delete_incubator(state: State<'_, AppState>, id: String) -> Result<(), St
   }
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let incubator = db::get_incubator_by_id(&conn, &id)
+  let incubator = db::get_incubator_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Incubator not found".to_string())?;
-  db::delete_incubator(&conn, &id).map_err(|e| e.to_string())
+  db::delete_incubator(&tx, &id).map_err(|e| e.to_string())
     ?;
   log_audit_event(
-    &conn,
+    &tx,
     "delete",
     "incubator",
     &id,
@@ -405,15 +403,14 @@ pub fn update_incubator(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  db::update_incubator(&conn, &id, name.trim(), temperature, normalize_optional_text(description))
+  db::update_incubator(&tx, &id, name.trim(), temperature, normalize_optional_text(description))
     .map_err(|e| e.to_string())?;
 
-  let updated = db::get_incubator_by_id(&conn, &id)
+  let updated = db::get_incubator_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Incubator not found after update".to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "incubator",
     &id,
@@ -459,14 +456,13 @@ pub fn create_flask(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  if db::get_incubator_by_id(&conn, &incubator_id)
+  if db::get_incubator_by_id(&tx, &incubator_id)
     .map_err(|e| e.to_string())?
     .is_none()
   {
     return Err("Incubator not found".to_string());
   }
-  if db::get_cell_line_by_id(&conn, &cell_line_id)
+  if db::get_cell_line_by_id(&tx, &cell_line_id)
     .map_err(|e| e.to_string())?
     .is_none()
   {
@@ -484,9 +480,9 @@ pub fn create_flask(
     initial_cell_density,
     initial_cell_count,
   );
-  db::create_flask(&conn, &flask).map_err(|e| e.to_string())?;
+  db::create_flask(&tx, &flask).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "create",
     "flask",
     &flask.id,
@@ -527,13 +523,12 @@ pub fn delete_flask(state: State<'_, AppState>, id: String) -> Result<(), String
   }
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_flask_by_id(&conn, &id)
+  let existing = db::get_flask_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Flask not found".to_string())?;
-  db::delete_flask(&conn, &id).map_err(|e| e.to_string())?;
+  db::delete_flask(&tx, &id).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "delete",
     "flask",
     &id,
@@ -561,15 +556,14 @@ pub fn update_flask_name(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  db::update_flask_name(&conn, &id, normalized_name, &Utc::now().to_rfc3339())
+  db::update_flask_name(&tx, &id, normalized_name, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
 
-  let updated = db::get_flask_by_id(&conn, &id)
+  let updated = db::get_flask_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Flask not found after update".to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "flask",
     &id,
@@ -594,15 +588,14 @@ pub fn update_flask_medium(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  db::update_flask_medium(&conn, &id, normalized_medium, &Utc::now().to_rfc3339())
+  db::update_flask_medium(&tx, &id, normalized_medium, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
 
-  let updated = db::get_flask_by_id(&conn, &id)
+  let updated = db::get_flask_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Flask not found after update".to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "flask",
     &id,
@@ -707,13 +700,12 @@ pub fn delete_plate(state: State<'_, AppState>, id: String) -> Result<(), String
   }
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_plate_by_id(&conn, &id)
+  let existing = db::get_plate_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Plate not found".to_string())?;
-  db::delete_plate(&conn, &id).map_err(|e| e.to_string())?;
+  db::delete_plate(&tx, &id).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "delete",
     "plate",
     &id,
@@ -848,8 +840,7 @@ pub fn create_cell_line(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  ensure_unique_cell_line_name(&conn, &normalized_name, None)?;
+  ensure_unique_cell_line_name(&tx, &normalized_name, None)?;
   let cell_line = CellLine::new(
     normalized_name,
     doubling_time,
@@ -857,9 +848,9 @@ pub fn create_cell_line(
     yellow_alert_threshold,
     red_alert_threshold,
   );
-  db::create_cell_line(&conn, &cell_line).map_err(|e| e.to_string())?;
+  db::create_cell_line(&tx, &cell_line).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "create",
     "cell_line",
     &cell_line.id,
@@ -890,13 +881,12 @@ pub fn delete_cell_line(state: State<'_, AppState>, id: String) -> Result<(), St
   }
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_cell_line_by_id(&conn, &id)
+  let existing = db::get_cell_line_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Cell line not found".to_string())?;
-  db::delete_cell_line(&conn, &id).map_err(|e| e.to_string())?;
+  db::delete_cell_line(&tx, &id).map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "delete",
     "cell_line",
     &id,
@@ -930,10 +920,9 @@ pub fn update_cell_line(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  ensure_unique_cell_line_name(&conn, &normalized_name, Some(&id))?;
+  ensure_unique_cell_line_name(&tx, &normalized_name, Some(&id))?;
   db::update_cell_line(
-    &conn,
+    &tx,
     &id,
     &normalized_name,
     doubling_time,
@@ -943,11 +932,11 @@ pub fn update_cell_line(
   )
   .map_err(|e| e.to_string())?;
 
-  let updated = db::get_cell_line_by_id(&conn, &id)
+  let updated = db::get_cell_line_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Cell line not found after update".to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "cell_line",
     &id,
@@ -982,8 +971,7 @@ pub fn add_measurement(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  if db::get_flask_by_id(&conn, &flask_id)
+  if db::get_flask_by_id(&tx, &flask_id)
     .map_err(|e| e.to_string())?
     .is_none()
   {
@@ -998,11 +986,11 @@ pub fn add_measurement(
     normalized_operator.clone(),
     normalize_optional_text(notes),
   );
-  db::add_measurement(&conn, &measurement).map_err(|e| e.to_string())?;
-  db::touch_flask_updated_at(&conn, &measurement.flask_id, &Utc::now().to_rfc3339())
+  db::add_measurement(&tx, &measurement).map_err(|e| e.to_string())?;
+  db::touch_flask_updated_at(&tx, &measurement.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "create",
     "measurement",
     &measurement.id,
@@ -1048,15 +1036,14 @@ pub fn edit_measurement(
 
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_measurement_by_id(&conn, &id)
+  let existing = db::get_measurement_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Measurement not found".to_string())?;
   let normalized_operator = normalize_operator_initials(operator_initials)?;
   let normalized_notes = normalize_optional_text(notes);
 
   db::update_measurement(
-    &conn,
+    &tx,
     &id,
     measured_cell_density,
     volume,
@@ -1064,10 +1051,10 @@ pub fn edit_measurement(
     normalized_notes.clone(),
   )
   .map_err(|e| e.to_string())?;
-  db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+  db::touch_flask_updated_at(&tx, &existing.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "measurement",
     &id,
@@ -1100,15 +1087,14 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
   }
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_measurement_by_id(&conn, &id)
+  let existing = db::get_measurement_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Measurement not found".to_string())?;
-  db::delete_measurement(&conn, &id).map_err(|e| e.to_string())?;
-  db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+  db::delete_measurement(&tx, &id).map_err(|e| e.to_string())?;
+  db::touch_flask_updated_at(&tx, &existing.flask_id, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
   log_audit_event(
-    &conn,
+    &tx,
     "delete",
     "measurement",
     &id,
@@ -1173,8 +1159,7 @@ pub fn edit_passage(
   let normalized_operator = normalize_operator_initials(operator_initials)?;
   let mut conn = get_connection(&state)?;
   let tx = begin_write(&mut conn)?;
-  let conn = &tx;
-  let existing = db::get_passage_by_id(&conn, &id)
+  let existing = db::get_passage_by_id(&tx, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Passage not found".to_string())?;
 
@@ -1182,7 +1167,7 @@ pub fn edit_passage(
   let new_density = source_density / dilution_factor;
 
   db::update_passage(
-    &conn,
+    &tx,
     &id,
     dilution_factor,
     new_density,
@@ -1192,11 +1177,11 @@ pub fn edit_passage(
   .map_err(|e| e.to_string())?;
 
   // Keep flask snapshot aligned when the latest passage is edited.
-  if let Some(latest) = db::get_latest_passage_for_flask(&conn, &existing.flask_id).map_err(|e| e.to_string())? {
+  if let Some(latest) = db::get_latest_passage_for_flask(&tx, &existing.flask_id).map_err(|e| e.to_string())? {
     if latest.id == id {
       let updated_at = Utc::now().to_rfc3339();
       db::update_flask_after_passage(
-        &conn,
+        &tx,
         &existing.flask_id,
         existing.passage_number,
         volume,
@@ -1206,12 +1191,12 @@ pub fn edit_passage(
       )
       .map_err(|e| e.to_string())?;
     } else {
-      db::touch_flask_updated_at(&conn, &existing.flask_id, &Utc::now().to_rfc3339())
+      db::touch_flask_updated_at(&tx, &existing.flask_id, &Utc::now().to_rfc3339())
         .map_err(|e| e.to_string())?;
     }
   }
   log_audit_event(
-    &conn,
+    &tx,
     "update",
     "passage",
     &id,
