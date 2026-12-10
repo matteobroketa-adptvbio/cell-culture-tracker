@@ -1427,13 +1427,13 @@ pub fn export_to_csv(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 fn export_csv_with_connection(conn: &Connection) -> Result<String, String> {
-  let incubators = db::get_incubators(&conn).map_err(|e| e.to_string())?;
-  let cell_lines = db::get_cell_lines(&conn).map_err(|e| e.to_string())?;
-  let flasks = db::get_all_flasks(&conn).map_err(|e| e.to_string())?;
-  let plates = db::get_all_plates(&conn).map_err(|e| e.to_string())?;
-  let measurements = db::get_all_measurements(&conn).map_err(|e| e.to_string())?;
-  let passages = db::get_all_passages(&conn).map_err(|e| e.to_string())?;
-  let plate_wells = db::get_all_plate_wells(&conn).map_err(|e| e.to_string())?;
+  let incubators = db::get_incubators(conn).map_err(|e| e.to_string())?;
+  let cell_lines = db::get_cell_lines(conn).map_err(|e| e.to_string())?;
+  let flasks = db::get_all_flasks(conn).map_err(|e| e.to_string())?;
+  let plates = db::get_all_plates(conn).map_err(|e| e.to_string())?;
+  let measurements = db::get_all_measurements(conn).map_err(|e| e.to_string())?;
+  let passages = db::get_all_passages(conn).map_err(|e| e.to_string())?;
+  let plate_wells = db::get_all_plate_wells(conn).map_err(|e| e.to_string())?;
 
   let incubator_names: HashMap<String, String> = incubators
     .iter()
