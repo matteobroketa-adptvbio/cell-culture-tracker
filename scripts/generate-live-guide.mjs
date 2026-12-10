@@ -182,7 +182,7 @@ async function saveMarkdown() {
 
 This guide is generated from the **actual running app UI** with automated cursor interactions.
 
-- Video: [cell-culture-tracker-live-guide-60s.webm](./video/cell-culture-tracker-live-guide-60s.webm)
+- Video: [cell-culture-tracker-live-guide-60s.webm](https://github.com/matteobroketa/cell-culture-tracker/releases/latest/download/cell-culture-tracker-live-guide-60s.webm) (attached to each GitHub release; run \`npm run guide:live\` to build it locally)
 
 ## Screenshots
 
