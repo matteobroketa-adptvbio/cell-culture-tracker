@@ -215,6 +215,11 @@ Video output:
 
 - `docs/user-guide/video/cell-culture-tracker-guide-60s.webm`
 
+The videos are not committed (they are gitignored). The `release` workflow
+generates both guide videos from the tagged commit and attaches them to the
+GitHub release, so the latest ones are always at
+`https://github.com/matteobroketa/cell-culture-tracker/releases/latest`.
+
 One-shot:
 
 ```bash

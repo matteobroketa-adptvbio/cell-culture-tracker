@@ -86,3 +86,40 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --bundles msi,nsis
+
+  guide-videos:
+    # Runs after an installer job so the release already exists to upload to.
+    needs: windows-release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Generate Guide Videos
+        run: |
+          npm run guide:all
+          npm run guide:live
+
+      - name: Attach Videos to the Release
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            docs/user-guide/video/cell-culture-tracker-guide-60s.webm \
+            docs/user-guide/live/video/cell-culture-tracker-live-guide-60s.webm \
+            --clobber

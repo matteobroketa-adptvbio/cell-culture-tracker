@@ -19,3 +19,7 @@ exports/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Generated guide videos: attached to GitHub releases by release.yml
+docs/user-guide/video/*.webm
+docs/user-guide/live/video/*.webm
