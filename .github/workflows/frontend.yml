@@ -17,6 +17,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Fail on high-severity advisories in shipped dependencies
+        run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: npx tsc --noEmit
       - run: npm run build
@@ -35,8 +37,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - name: Test native commands with in-memory SQLite fixtures
         run: cargo test --manifest-path src-tauri/Cargo.toml --jobs 2
+      - name: Lint native code
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --jobs 2 -- -D warnings

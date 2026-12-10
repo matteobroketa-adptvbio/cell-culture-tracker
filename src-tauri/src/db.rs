@@ -1430,6 +1430,9 @@ pub struct AuditChainReport {
 }
 
 /// Recomputes the whole chain from the genesis hash.
+// `expected_seq` is the sequence the chain should have, not a loop index: it
+// is compared against each row's stored `seq`, so it stays explicit.
+#[allow(clippy::explicit_counter_loop)]
 pub fn verify_audit_chain(db: &Connection) -> SqliteResult<AuditChainReport> {
   let mut stmt = db.prepare(
     "SELECT id, timestamp, action, entity_type, entity_id, operator_initials, details,

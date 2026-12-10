@@ -42,6 +42,7 @@ pub struct Flask {
 }
 
 impl Flask {
+  #[allow(clippy::too_many_arguments)]
   pub fn new(
     incubator_id: String,
     cell_line_id: String,
