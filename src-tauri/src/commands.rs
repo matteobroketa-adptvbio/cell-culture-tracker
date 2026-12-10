@@ -1289,7 +1289,7 @@ fn restore_backup_with_connection(
   validate_backup_payload(payload)?;
 
   // Keep a copy of the current data, so a restore can be undone by hand.
-  let snapshot = db::Database::snapshot(&conn, &db_path, "pre-restore")
+  let snapshot = db::Database::snapshot(conn, db_path, "pre-restore")
     .map_err(|e| format!("Could not back up the current data before restoring: {e}"))?;
   let snapshot_name = snapshot
     .file_name()
@@ -1303,7 +1303,7 @@ fn restore_backup_with_connection(
   // Operational data is replaced; the audit trail is kept and extended.
   db::clear_all_data(&tx).map_err(|e| e.to_string())?;
 
-  insert_backup_records(&tx, &payload)?;
+  insert_backup_records(&tx, payload)?;
 
   log_audit_event(
     &tx,
@@ -2092,7 +2092,8 @@ mod restore_tests {
 
   #[test]
   fn invalid_records_are_rejected_with_their_location() {
-    let cases: Vec<(&str, Box<dyn Fn(&mut BackupPayload)>)> = vec![
+    type Mutation = Box<dyn Fn(&mut BackupPayload)>;
+    let cases: Vec<(&str, Mutation)> = vec![
       ("version", Box::new(|p| p.version = "9".into())),
       ("incubators[0]", Box::new(|p| p.incubators[0].temperature = 400.0)),
       ("cellLines[0]", Box::new(|p| p.cell_lines[0].doubling_time = 0.0)),
