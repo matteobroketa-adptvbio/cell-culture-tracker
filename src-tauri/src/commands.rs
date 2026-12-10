@@ -22,6 +22,17 @@ fn get_connection(state: &State<'_, AppState>) -> Result<Connection, String> {
   db::Database::get_connection(&db_path).map_err(|e| e.to_string())
 }
 
+/// Starts the transaction a mutating command runs in. The data change and its
+/// audit event are written together: if either fails, dropping the transaction
+/// rolls both back, so there is never an unaudited change. `IMMEDIATE` takes
+/// the write lock up front, which also serialises concurrent writers and keeps
+/// them from racing on the audit chain head.
+fn begin_write(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+  conn
+    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+    .map_err(|e| e.to_string())
+}
+
 fn normalize_optional_text(value: Option<String>) -> Option<String> {
   value.and_then(|v| {
     let trimmed = v.trim();
@@ -322,7 +333,9 @@ pub fn create_incubator(
   }
 
   let incubator = Incubator::new(name.trim().to_string(), temperature, normalize_optional_text(description));
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   db::create_incubator(&conn, &incubator).map_err(|e| e.to_string())?;
   log_audit_event(
     &conn,
@@ -337,6 +350,7 @@ pub fn create_incubator(
       incubator.description.is_some()
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(incubator)
 }
 
@@ -351,7 +365,9 @@ pub fn delete_incubator(state: State<'_, AppState>, id: String) -> Result<(), St
   if id.trim().is_empty() {
     return Err("Incubator id is required".to_string());
   }
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let incubator = db::get_incubator_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Incubator not found".to_string())?;
@@ -365,6 +381,7 @@ pub fn delete_incubator(state: State<'_, AppState>, id: String) -> Result<(), St
     None,
     Some(format!("name={}", incubator.name)),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -386,7 +403,9 @@ pub fn update_incubator(
     return Err("Temperature must be between 0 and 60°C".to_string());
   }
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   db::update_incubator(&conn, &id, name.trim(), temperature, normalize_optional_text(description))
     .map_err(|e| e.to_string())?;
 
@@ -406,6 +425,7 @@ pub fn update_incubator(
       updated.description.is_some()
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(updated)
 }
 
@@ -437,7 +457,9 @@ pub fn create_flask(
   validate_medium_name(normalized_medium.as_deref())?;
   validate_flask_type(flask_type.trim())?;
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   if db::get_incubator_by_id(&conn, &incubator_id)
     .map_err(|e| e.to_string())?
     .is_none()
@@ -482,6 +504,7 @@ pub fn create_flask(
       flask.flask_name.is_some()
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(flask)
 }
 
@@ -502,7 +525,9 @@ pub fn delete_flask(state: State<'_, AppState>, id: String) -> Result<(), String
   if id.trim().is_empty() {
     return Err("Flask id is required".to_string());
   }
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_flask_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Flask not found".to_string())?;
@@ -518,6 +543,7 @@ pub fn delete_flask(state: State<'_, AppState>, id: String) -> Result<(), String
       existing.incubator_id, existing.cell_line_id, existing.flask_type, existing.passage_number
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -533,7 +559,9 @@ pub fn update_flask_name(
   let normalized_name = normalize_optional_text(flask_name);
   validate_flask_name(normalized_name.as_deref())?;
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   db::update_flask_name(&conn, &id, normalized_name, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
 
@@ -548,6 +576,7 @@ pub fn update_flask_name(
     None,
     Some(format!("flaskName={}", updated.flask_name.clone().unwrap_or_default())),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(updated)
 }
 
@@ -563,7 +592,9 @@ pub fn update_flask_medium(
   let normalized_medium = normalize_optional_text(medium);
   validate_medium_name(normalized_medium.as_deref())?;
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   db::update_flask_medium(&conn, &id, normalized_medium, &Utc::now().to_rfc3339())
     .map_err(|e| e.to_string())?;
 
@@ -578,6 +609,7 @@ pub fn update_flask_medium(
     None,
     Some(format!("medium={}", updated.medium.clone().unwrap_or_default())),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(updated)
 }
 
@@ -630,7 +662,7 @@ pub fn create_plate(
   );
   let well_keys = build_plate_well_keys(format)?;
 
-  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  let tx = begin_write(&mut conn)?;
   db::create_plate(&tx, &plate).map_err(|e| e.to_string())?;
   for well_key in &well_keys {
     let well = PlateWell::new(plate.id.clone(), well_key.clone(), None, None, None);
@@ -673,7 +705,9 @@ pub fn delete_plate(state: State<'_, AppState>, id: String) -> Result<(), String
   if id.trim().is_empty() {
     return Err("Plate id is required".to_string());
   }
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_plate_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Plate not found".to_string())?;
@@ -689,6 +723,7 @@ pub fn delete_plate(state: State<'_, AppState>, id: String) -> Result<(), String
       existing.incubator_id, existing.name, existing.format, existing.is_mixed
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -759,7 +794,7 @@ pub fn set_plate_wells(
   }
 
   let updated_at = Utc::now().to_rfc3339();
-  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  let tx = begin_write(&mut conn)?;
   for well_key in &deduped_keys {
     db::upsert_plate_well_assignment(
       &tx,
@@ -811,7 +846,9 @@ pub fn create_cell_line(
   validate_cell_line_thresholds(yellow_alert_threshold, red_alert_threshold)?;
   let normalized_name = name.trim().to_string();
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   ensure_unique_cell_line_name(&conn, &normalized_name, None)?;
   let cell_line = CellLine::new(
     normalized_name,
@@ -836,6 +873,7 @@ pub fn create_cell_line(
       cell_line.red_alert_threshold
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(cell_line)
 }
 
@@ -850,7 +888,9 @@ pub fn delete_cell_line(state: State<'_, AppState>, id: String) -> Result<(), St
   if id.trim().is_empty() {
     return Err("Cell line id is required".to_string());
   }
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_cell_line_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Cell line not found".to_string())?;
@@ -863,6 +903,7 @@ pub fn delete_cell_line(state: State<'_, AppState>, id: String) -> Result<(), St
     None,
     Some(format!("name={}", existing.name)),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -887,7 +928,9 @@ pub fn update_cell_line(
   validate_cell_line_thresholds(yellow_alert_threshold, red_alert_threshold)?;
   let normalized_name = name.trim().to_string();
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   ensure_unique_cell_line_name(&conn, &normalized_name, Some(&id))?;
   db::update_cell_line(
     &conn,
@@ -918,6 +961,7 @@ pub fn update_cell_line(
       updated.red_alert_threshold
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(updated)
 }
 
@@ -936,7 +980,9 @@ pub fn add_measurement(
   validate_non_negative("Measured cell density", measured_cell_density)?;
   validate_positive("Volume", volume)?;
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   if db::get_flask_by_id(&conn, &flask_id)
     .map_err(|e| e.to_string())?
     .is_none()
@@ -969,6 +1015,7 @@ pub fn add_measurement(
       measurement.notes.is_some()
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(measurement)
 }
 
@@ -999,7 +1046,9 @@ pub fn edit_measurement(
   validate_non_negative("Measured cell density", measured_cell_density)?;
   validate_positive("Volume", volume)?;
 
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_measurement_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Measurement not found".to_string())?;
@@ -1032,6 +1081,7 @@ pub fn edit_measurement(
     )),
   )?;
 
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(FlaskMeasurement {
     id: existing.id,
     flask_id: existing.flask_id,
@@ -1048,7 +1098,9 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
   if id.trim().is_empty() {
     return Err("Measurement id is required".to_string());
   }
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_measurement_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Measurement not found".to_string())?;
@@ -1069,6 +1121,7 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
       existing.notes.is_some()
     )),
   )?;
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -1084,8 +1137,11 @@ pub fn passage_flask(
     return Err("Flask id is required".to_string());
   }
   let normalized_operator = normalize_operator_initials(operator_initials)?;
-  let conn = get_connection(&state)?;
-  passage_flask_with_connection(&conn, &flask_id, dilution_factor, volume, normalized_operator)
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let passage = passage_flask_with_connection(&tx, &flask_id, dilution_factor, volume, normalized_operator)?;
+  tx.commit().map_err(|e| e.to_string())?;
+  Ok(passage)
 }
 
 #[tauri::command]
@@ -1115,7 +1171,9 @@ pub fn edit_passage(
   validate_positive("Volume", volume)?;
 
   let normalized_operator = normalize_operator_initials(operator_initials)?;
-  let conn = get_connection(&state)?;
+  let mut conn = get_connection(&state)?;
+  let tx = begin_write(&mut conn)?;
+  let conn = &tx;
   let existing = db::get_passage_by_id(&conn, &id)
     .map_err(|e| e.to_string())?
     .ok_or_else(|| "Passage not found".to_string())?;
@@ -1164,6 +1222,7 @@ pub fn edit_passage(
     )),
   )?;
 
+  tx.commit().map_err(|e| e.to_string())?;
   Ok(FlaskPassageHistory {
     id: existing.id,
     flask_id: existing.flask_id,
@@ -1190,7 +1249,7 @@ pub fn batch_passage_flasks(
 
   let normalized_operator = normalize_operator_initials(operator_initials)?;
   let mut conn = get_connection(&state)?;
-  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  let tx = begin_write(&mut conn)?;
   let mut results = Vec::with_capacity(flask_ids.len());
 
   for raw_flask_id in flask_ids {
@@ -1276,7 +1335,7 @@ pub fn import_backup(
   }
 
   let mut conn = get_connection(&state)?;
-  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  let tx = begin_write(&mut conn)?;
 
   let audit_before = db::verify_audit_chain(&tx).map_err(|e| e.to_string())?;
 
@@ -1926,5 +1985,82 @@ mod validation_contract_tests {
       let actual = validate(command, &case["args"]);
       assert_eq!(actual.err().as_deref(), expected, "{command} {}", case["args"]);
     }
+  }
+}
+
+#[cfg(test)]
+mod atomic_write_tests {
+  use super::*;
+
+  fn seeded(path: &std::path::Path) -> Connection {
+    db::Database::new(path).unwrap();
+    let conn = db::Database::get_connection(path).unwrap();
+    conn.execute_batch(
+      "INSERT INTO incubators VALUES ('i', 'Inc', 37.0, NULL, '2026-01-01T00:00:00Z');
+       INSERT INTO cell_lines VALUES ('c', 'HEK', 24.0, 1.0e6, 70.0, 90.0, '2026-01-01T00:00:00Z');
+       INSERT INTO flasks (id, incubator_id, cell_line_id, passage_number, volume, initial_cell_density, created_at, updated_at)
+         VALUES ('f', 'i', 'c', 1, 10.0, 1000.0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+    )
+    .unwrap();
+    conn
+  }
+
+  fn count(conn: &Connection, table: &str) -> i64 {
+    conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+  }
+
+  #[test]
+  fn a_failed_audit_append_rolls_back_the_data_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = seeded(&dir.path().join("t.db"));
+    conn
+      .execute_batch(
+        "CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events
+         BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;",
+      )
+      .unwrap();
+
+    // Same shape as the passage_flask command.
+    let result = (|| {
+      let tx = begin_write(&mut conn)?;
+      let passage = passage_flask_with_connection(&tx, "f", 2.0, 10.0, None)?;
+      tx.commit().map_err(|e| e.to_string())?;
+      Ok::<_, String>(passage)
+    })();
+
+    assert!(result.unwrap_err().contains("audit unavailable"));
+    assert_eq!(count(&conn, "flask_passage_history"), 0);
+    let passage_number: i64 = conn
+      .query_row("SELECT passage_number FROM flasks WHERE id = 'f'", [], |r| r.get(0))
+      .unwrap();
+    assert_eq!(passage_number, 1, "the flask update must roll back too");
+  }
+
+  #[test]
+  fn a_committed_write_keeps_data_and_audit_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = seeded(&dir.path().join("t.db"));
+    let tx = begin_write(&mut conn).unwrap();
+    passage_flask_with_connection(&tx, "f", 2.0, 10.0, None).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(count(&conn, "flask_passage_history"), 1);
+    assert_eq!(count(&conn, "audit_events"), 1);
+    assert!(db::verify_audit_chain(&conn).unwrap().valid);
+  }
+
+  #[test]
+  fn a_second_writer_waits_instead_of_reading_a_stale_chain_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.db");
+    let mut first = seeded(&path);
+    let mut second = db::Database::get_connection(&path).unwrap();
+    second.busy_timeout(std::time::Duration::from_millis(0)).unwrap();
+
+    let tx = begin_write(&mut first).unwrap();
+    // IMMEDIATE takes the write lock at BEGIN, so the second writer cannot
+    // start until the first commits.
+    assert!(begin_write(&mut second).is_err());
+    tx.commit().unwrap();
+    assert!(begin_write(&mut second).is_ok());
   }
 }
