@@ -12,6 +12,7 @@ import {
 } from "../types";
 import { PlateFormat, buildWellKeys } from "./plates";
 import { desktopInvoke, invokeForStorage } from "./storage-runtime";
+import { validateCommandArgs } from "./validation";
 
 type InvokeFn = (command: string, args?: Record<string, unknown>) => Promise<any>;
 
@@ -183,7 +184,8 @@ function toCsv(headers: string[], rows: unknown[][]): string {
 }
 
 // Mock implementation for browser-only workflow.
-const createMockInvoke = (): InvokeFn => {
+// Exported for tests; the app uses it only through `invoke` below.
+export const createMockInvoke = (): InvokeFn => {
   const touchMockFlask = (flaskId: string) => {
     const flasks = getMockFlasks();
     const flaskIndex = flasks.findIndex((flask) => flask.id === flaskId);
@@ -239,6 +241,8 @@ const createMockInvoke = (): InvokeFn => {
   };
 
   return async (command: string, args: Record<string, unknown> = {}) => {
+    // Same input rules the desktop backend enforces (see validation.ts).
+    validateCommandArgs(command, args);
     switch (command) {
       case "create_cell_line": {
         const cellLines = getStore<CellLine>(STORAGE_KEYS.cellLines);

@@ -1775,3 +1775,152 @@ mod migration_tests {
   }
 
 }
+
+/// Contract test: the browser mock (src/lib/validation.ts) and these commands
+/// must accept and reject the same inputs with the same messages. The cases
+/// live in tests/fixtures/command-validation.json and are run by both sides.
+/// Each arm below calls the validators the matching command runs, in the same
+/// order, before it opens the database.
+#[cfg(test)]
+mod validation_contract_tests {
+  use super::*;
+  use serde_json::Value;
+
+  fn f(args: &Value, key: &str) -> f64 {
+    args[key].as_f64().unwrap_or(f64::NAN)
+  }
+  fn s(args: &Value, key: &str) -> String {
+    args[key].as_str().unwrap_or_default().to_string()
+  }
+  fn opt(args: &Value, key: &str) -> Option<String> {
+    args[key].as_str().map(str::to_string)
+  }
+  fn required(message: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+      return Err(message.to_string());
+    }
+    Ok(())
+  }
+  fn temperature(value: f64) -> Result<(), String> {
+    if !value.is_finite() || !(0.0..=60.0).contains(&value) {
+      return Err("Temperature must be between 0 and 60°C".to_string());
+    }
+    Ok(())
+  }
+  fn cell_line(a: &Value) -> Result<(), String> {
+    required("Cell line name is required", &s(a, "name"))?;
+    validate_positive("Doubling time", f(a, "doublingTime"))?;
+    validate_positive("Max density", f(a, "maxDensity"))?;
+    validate_cell_line_thresholds(f(a, "yellowAlertThreshold"), f(a, "redAlertThreshold"))
+  }
+
+  fn validate(command: &str, a: &Value) -> Result<(), String> {
+    match command {
+      "create_incubator" => {
+        required("Incubator name is required", &s(a, "name"))?;
+        temperature(f(a, "temperature"))
+      }
+      "update_incubator" => {
+        required("Incubator id is required", &s(a, "id"))?;
+        required("Incubator name is required", &s(a, "name"))?;
+        temperature(f(a, "temperature"))
+      }
+      "create_cell_line" => cell_line(a),
+      "update_cell_line" => {
+        required("Cell line id is required", &s(a, "id"))?;
+        cell_line(a)
+      }
+      "create_flask" => {
+        if s(a, "incubatorId").trim().is_empty() || s(a, "cellLineId").trim().is_empty() {
+          return Err("Incubator id and cell line id are required".to_string());
+        }
+        validate_positive("Volume", f(a, "volume"))?;
+        validate_non_negative_int("Passage number", a["passageNumber"].as_i64().unwrap_or(-1) as i32)?;
+        validate_non_negative("Initial cell density", f(a, "initialCellDensity"))?;
+        validate_non_negative("Initial cell count", f(a, "initialCellCount"))?;
+        validate_flask_name(normalize_optional_text(opt(a, "flaskName")).as_deref())?;
+        validate_medium_name(normalize_optional_text(opt(a, "medium")).as_deref())?;
+        validate_flask_type(s(a, "flaskType").trim())
+      }
+      "update_flask_name" => {
+        required("Flask id is required", &s(a, "id"))?;
+        validate_flask_name(normalize_optional_text(opt(a, "flaskName")).as_deref())
+      }
+      "update_flask_medium" => {
+        required("Flask id is required", &s(a, "id"))?;
+        validate_medium_name(normalize_optional_text(opt(a, "medium")).as_deref())
+      }
+      "create_plate" => {
+        required("Incubator id is required", &s(a, "incubatorId"))?;
+        validate_plate_name(&s(a, "name"))?;
+        validate_plate_format(a["format"].as_i64().unwrap_or(0) as i32)?;
+        let is_mixed = a["isMixed"].as_bool().unwrap_or(false);
+        if !is_mixed && normalize_optional_text(opt(a, "primaryCellLineId")).is_none() {
+          return Err("Primary cell line is required when plate is not mixed".to_string());
+        }
+        Ok(())
+      }
+      "set_plate_wells" => {
+        required("Plate id is required", &s(a, "plateId"))?;
+        if a["wellKeys"].as_array().is_none_or(|keys| keys.is_empty()) {
+          return Err("At least one well key is required".to_string());
+        }
+        if let Some(density) = a["seedingDensity"].as_f64() {
+          validate_non_negative("Seeding density", density)?;
+        }
+        Ok(())
+      }
+      "add_measurement" => {
+        required("Flask id is required", &s(a, "flaskId"))?;
+        validate_non_negative("Measured cell density", f(a, "measuredCellDensity"))?;
+        validate_positive("Volume", f(a, "volume"))?;
+        normalize_operator_initials(opt(a, "operatorInitials")).map(|_| ())
+      }
+      "edit_measurement" => {
+        required("Measurement id is required", &s(a, "id"))?;
+        validate_non_negative("Measured cell density", f(a, "measuredCellDensity"))?;
+        validate_positive("Volume", f(a, "volume"))?;
+        normalize_operator_initials(opt(a, "operatorInitials")).map(|_| ())
+      }
+      "passage_flask" => {
+        required("Flask id is required", &s(a, "flaskId"))?;
+        normalize_operator_initials(opt(a, "operatorInitials"))?;
+        validate_positive("Dilution factor", f(a, "dilutionFactor"))?;
+        validate_positive("Volume", f(a, "volume"))
+      }
+      "batch_passage_flasks" => {
+        let ids = a["flaskIds"].as_array().cloned().unwrap_or_default();
+        if ids.is_empty() {
+          return Err("At least one flask id is required".to_string());
+        }
+        normalize_operator_initials(opt(a, "operatorInitials"))?;
+        if ids.iter().any(|id| id.as_str().unwrap_or_default().trim().is_empty()) {
+          return Err("Flask ids cannot be blank".to_string());
+        }
+        validate_positive("Dilution factor", f(a, "dilutionFactor"))?;
+        validate_positive("Volume", f(a, "volume"))
+      }
+      "edit_passage" => {
+        required("Passage id is required", &s(a, "id"))?;
+        validate_positive("Dilution factor", f(a, "dilutionFactor"))?;
+        validate_positive("Volume", f(a, "volume"))?;
+        normalize_operator_initials(opt(a, "operatorInitials")).map(|_| ())
+      }
+      other => panic!("no contract arm for {other}"),
+    }
+  }
+
+  #[test]
+  fn rust_agrees_with_the_shared_cases() {
+    let fixture: Value =
+      serde_json::from_str(include_str!("../../tests/fixtures/command-validation.json")).unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(cases.len() > 50);
+    for case in cases {
+      let command = case["command"].as_str().unwrap();
+      let expected = case["error"].as_str();
+      let actual = validate(command, &case["args"]);
+      assert_eq!(actual.err().as_deref(), expected, "{command} {}", case["args"]);
+    }
+  }
+}
