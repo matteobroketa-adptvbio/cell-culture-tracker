@@ -410,6 +410,8 @@ pub fn update_incubator(
 }
 
 #[tauri::command]
+// Tauri commands take their arguments flat from the frontend's invoke call.
+#[allow(clippy::too_many_arguments)]
 pub fn create_flask(
   state: State<'_, AppState>,
   incubator_id: String,
@@ -1375,8 +1377,10 @@ fn migrate_legacy_with_connection(conn: &mut Connection, payload: &BackupPayload
     .map_err(|e| e.to_string())?;
   let existing = build_backup_payload(&tx)?;
   let existing_content = migration_content(&existing)?;
-  if existing_content.as_object().unwrap().values()
-    .any(|value| value.as_array().map_or(false, |records| !records.is_empty())) {
+  let collections = existing_content.as_object().ok_or("Invalid backup payload")?;
+  if collections
+    .values()
+    .any(|value| value.as_array().is_some_and(|records| !records.is_empty())) {
     return Err("Desktop database contains records; migration will not replace or merge them.".to_string());
   }
   insert_backup_records(&tx, payload)?;
